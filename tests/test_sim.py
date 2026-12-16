@@ -1,0 +1,477 @@
+"""
+Sims mit wowsims (docs/sim-bridge.md, Phase 2) - ohne den echten Server.
+
+Geprüft wird, was ohne Netz und ohne wowsims geht: Anfragen lesen,
+Talente in die Schreibweise von wowsims bringen, eine Vorlage wählen,
+die Anfrage bauen, das Ergebnis verdichten und die Datei fürs Addon
+schreiben. Der Server ist eine Attrappe, die ein echtes
+`StatWeightsResult` zurückgibt.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("google.protobuf")
+
+from core.sim import build as sim_build  # noqa: E402
+from core.sim import catalog, results, service, wowsims  # noqa: E402
+from core.sim.pb import api_pb2, common_pb2  # noqa: E402
+from core.sim.requests import SimRequest, merge, parse_requests  # noqa: E402
+
+
+RET = "TestRetribution__0__default__Default__raid"
+
+
+def ranks_of(template: catalog.Template) -> dict:
+    """Talente einer Vorlage so, wie WeintCodex sie meldet: definitionID -> Rang."""
+
+    ranks = {}
+    pieces = template.talents.split("-")
+    for ti, tree in enumerate(catalog.trees(template.cls)):
+        piece = pieces[ti] if ti < len(pieces) else ""
+        for i, (definition, _max) in enumerate(tree["talents"]):
+            if i < len(piece) and piece[i] != "0":
+                ranks[definition] = int(piece[i])
+    return ranks
+
+
+def saved(**request) -> dict:
+    base = {
+        "v": 1, "updated": 100, "level": 60, "class": "PALADIN", "race": "Human",
+        "gear": {"HeadSlot": "item:1001:0:0:0:0:0:0:0:60"},
+        "empty": {1: "ShirtSlot"}, "unknown": {},
+        "talents": {}, "professions": {"mining": {"rank": 300, "max": 300}},
+        "fingerprint": "f1",
+    }
+    base.update(request)
+    return {"sim": {"Testa-Realm": {"enabled": True, "request": base}}}
+
+
+# --------------------------------------------------
+# Anfragen
+# --------------------------------------------------
+
+def test_requests_are_read_like_lua_reader_delivers_them():
+
+    reqs = parse_requests(saved(talents={101: 3, 102: 2}))
+
+    req = reqs.get("Testa-Realm")
+
+    assert req.name == "Testa" and req.realm == "Realm"
+    assert req.enabled is True and req.has_request
+    assert req.gear == {"HeadSlot": "item:1001:0:0:0:0:0:0:0:60"}
+    assert req.empty == ["ShirtSlot"]
+    assert req.talents == {101: 3, 102: 2}
+    assert req.professions == {"mining": {"rank": 300, "max": 300}}
+    assert req.problems() == []
+
+
+def test_unknown_is_not_empty():
+    """Kein Talent gelesen (nil) ist etwas anderes als keine Talente ({})."""
+
+    raw = saved()
+    del raw["sim"]["Testa-Realm"]["request"]["talents"]
+
+    req = parse_requests(raw).get("Testa-Realm")
+
+    assert req.talents is None
+    assert any("Talente" in p for p in req.problems())
+
+    assert parse_requests(saved()).get("Testa-Realm").talents == {}
+
+
+def test_low_level_and_unloaded_items_are_problems():
+
+    req = parse_requests(saved(level=58, unknown={1: "HandsSlot"})).get("Testa-Realm")
+
+    text = " ".join(req.problems())
+
+    assert "60" in text and "Hands" in text
+
+
+def test_switched_off_character_has_no_request():
+
+    reqs = parse_requests({"sim": {"Aus-Realm": {"enabled": False}}})
+
+    req = reqs.get("Aus-Realm")
+
+    assert req.enabled is False and not req.has_request and req.problems()
+
+
+def test_newest_request_wins_across_accounts():
+
+    old = parse_requests(saved(updated=10, fingerprint="alt"))
+    new = parse_requests(saved(updated=20, fingerprint="neu"))
+
+    assert merge([new, old]).get("Testa-Realm").fingerprint == "neu"
+    assert merge([old, new]).get("Testa-Realm").fingerprint == "neu"
+
+
+# --------------------------------------------------
+# Talente und Vorlagen
+# --------------------------------------------------
+
+def test_every_template_survives_the_talent_round_trip():
+    """Talente aus dem Spiel -> Zeichenkette von wowsims, für alle Vorlagen."""
+
+    for template in catalog.templates():
+
+        result = catalog.talent_string(template.cls, ranks_of(template))
+
+        assert result.string == template.talents.rstrip("0-"), template.id
+        assert not result.unknown and not result.capped
+
+
+def test_choose_picks_the_template_with_the_same_talents():
+
+    template = catalog.template(RET)
+
+    chosen, why = catalog.choose("PALADIN", catalog.talent_string("paladin", ranks_of(template)))
+
+    assert chosen.id == RET and why == ""
+
+    solo, _ = catalog.choose("PALADIN", catalog.talent_string("paladin", ranks_of(template)), solo=True)
+
+    assert solo.variant == "solo"
+
+
+def test_tanks_get_the_template_with_a_healing_model():
+
+    prot = next(t for t in catalog.templates() if t.spec == "SpecProtectionWarrior" and t.variant == "tank")
+
+    chosen, _ = catalog.choose("WARRIOR", catalog.talent_string("warrior", ranks_of(prot)))
+
+    assert chosen.variant == "tank"
+
+
+def test_restoration_druid_says_why_there_is_no_sim():
+
+    trees = catalog.trees("druid")
+
+    resto = {d: m for d, m in trees[2]["talents"][:6]}
+
+    chosen, why = catalog.choose("DRUID", catalog.talent_string("druid", resto))
+
+    assert chosen is None and "Wiederherstellung" in why
+
+
+def test_unknown_definition_ids_are_reported_not_guessed():
+
+    result = catalog.talent_string("paladin", {999999999: 3})
+
+    assert result.unknown == [999999999]
+
+
+# --------------------------------------------------
+# Anfrage bauen
+# --------------------------------------------------
+
+def test_item_strings():
+
+    assert sim_build.parse_item_string("item:19019:1900:0:0:0:0:0:0:60") == (19019, 1900, 0)
+    assert sim_build.parse_item_string("item:15200:0:0:0:0:0:-1035:0:60")[2] == -1035
+    assert sim_build.parse_item_string("Unsinn") is None
+
+
+def fake_db() -> sim_build.ItemDatabase:
+
+    return sim_build.ItemDatabase.from_json({
+        "items": [{"id": 1001, "name": "Helm", "type": 1}],
+        "enchants": [{"effectId": 7, "name": "Glanz"}],
+        "randomSuffixes": [],
+        "consumables": [{"id": 1, "name": "Trank"}],
+        "spellEffects": [],
+    })
+
+
+def request_for(template: catalog.Template, **extra) -> SimRequest:
+
+    fields = dict(
+        key="Testa-Realm", version=1, level=60, class_token="PALADIN", race="Human",
+        gear={"HeadSlot": "item:1001:7:0:0:0:0:0:0:60", "FeetSlot": "item:4242:0:0:0:0:0:0:0:60"},
+        talents=ranks_of(template), professions={"mining": {"rank": 300, "max": 300}},
+        fingerprint="f1",
+    )
+    fields.update(extra)
+    return SimRequest(**fields)
+
+
+def test_build_takes_gear_and_talents_and_warns_about_unknown_items():
+
+    template = catalog.template(RET)
+
+    built = sim_build.build(request_for(template), template, fake_db(), 1000)
+
+    player = built.request.player
+
+    assert player.talents_string == template.talents.rstrip("0-")
+    assert player.race == common_pb2.RaceHuman
+    assert player.equipment.items[0].id == 1001 and player.equipment.items[0].enchant == 7
+    assert player.equipment.items[9].id == 0          # Füße: wowsims kennt 4242 nicht
+    assert any("4242" in w for w in built.warnings)
+    assert built.request.sim_options.iterations == 1000
+    assert [i.id for i in player.database.items] .count(1001) == 1
+    assert len(player.database.consumables) == 1
+
+
+def test_unknown_race_falls_back_and_says_so():
+
+    template = catalog.template(RET)
+
+    built = sim_build.build(request_for(template, race="Nightborne"), template, fake_db(), 1000)
+
+    assert built.race_fallback and any("Volk" in w or "Nightborne" in w for w in built.warnings)
+
+
+# --------------------------------------------------
+# Ergebnis
+# --------------------------------------------------
+
+def fake_result(request) -> api_pb2.StatWeightsResult:
+
+    result = api_pb2.StatWeightsResult()
+
+    n = max(request.stats_to_weigh) + 1 if request.stats_to_weigh else 1
+
+    values = [0.0] * n
+    devs = [0.0] * n
+    counts = [0] * n
+
+    for index in request.stats_to_weigh:
+        values[index] = 1.0 + index / 10
+        devs[index] = 2.0
+        counts[index] = 400
+
+    result.dps.ep_values.stats.extend(values)
+    result.dps.ep_values_stdev.stats.extend(devs)
+    result.sample_counts.stats.extend(counts)
+
+    return result
+
+
+def test_summary_uses_names_ratios_and_standard_errors():
+
+    template = catalog.template(RET)
+
+    built = sim_build.build(request_for(template), template, fake_db(), 1000)
+
+    summary = results.summarize(fake_result(built.request), built.request, template)
+
+    assert summary["ref"] == "AttackPower"
+    assert summary["ep"]["Strength"] == pytest.approx(1.0 + common_pb2.StatStrength / 10)
+    assert summary["se"]["Strength"] == pytest.approx(2.0 / 20)
+
+
+def test_addon_file_is_written_once_and_only_into_an_addon(tmp_path):
+
+    (tmp_path / "data").mkdir()
+
+    rec = {"fingerprint": "f1", "at": 5, "ep": {"Strength": 2.5}, "se": {"Strength": 0.01},
+           "ref": "AttackPower", "request": "intern"}
+
+    assert results.write_addon_file(tmp_path, {"Testa-Realm": rec})
+
+    text = (tmp_path / "data" / results.FILE_NAME).read_text(encoding="utf-8")
+
+    assert "WeintCodex_CompanionSim = {" in text
+    assert '["Testa-Realm"]' in text and '["Strength"] = 2.5' in text
+    assert "intern" not in text                      # nur, was das Addon braucht
+
+    stamp = (tmp_path / "data" / results.FILE_NAME).stat().st_mtime_ns
+
+    assert results.write_addon_file(tmp_path, {"Testa-Realm": rec})
+    assert (tmp_path / "data" / results.FILE_NAME).stat().st_mtime_ns == stamp
+
+    assert not results.write_addon_file(tmp_path / "fehlt", {"Testa-Realm": rec})
+    assert not results.write_addon_file(None, {})
+
+
+# --------------------------------------------------
+# Ablauf mit Attrappe
+# --------------------------------------------------
+
+class FakeServer:
+
+    def __init__(self, fail: str = ""):
+        self.fail = fail
+        self.stopped = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.stopped = True
+
+    def get_json(self, path):
+        if path.endswith("leftover_db.json"):
+            return {}
+        return {
+            "items": [{"id": 1001, "name": "Helm", "type": 1}],
+            "enchants": [{"effectId": 7, "name": "Glanz"}],
+            "consumables": [{"id": 1, "name": "Trank"}],
+        }
+
+    def stat_weights(self, request, on_progress=None, cancelled=None):
+        if self.fail:
+            raise wowsims.SimError(self.fail)
+        if on_progress:
+            on_progress(1, 1)
+        return fake_result(request)
+
+
+def run_with(tmp_path, request, server):
+
+    (tmp_path / "addon" / "data").mkdir(parents=True)
+
+    done = {}
+
+    run = service.SimRun(
+        request, None, False, 1000, tmp_path / "addon",
+        finished=lambda rec, err: done.update(rec=rec, err=err),
+        server_factory=lambda: server,
+        store_path=tmp_path / "sim_results.json",
+        installer=lambda progress=None: None,
+    )
+    run.run()
+    return done
+
+
+def test_a_run_stores_the_result_and_writes_the_addon_file(tmp_path):
+
+    template = catalog.template(RET)
+
+    server = FakeServer()
+
+    done = run_with(tmp_path, request_for(template), server)
+
+    assert done["err"] == ""
+    assert done["rec"]["fingerprint"] == "f1" and done["rec"]["template"] == RET
+    assert server.stopped
+    assert "Testa-Realm" in results.load_store(tmp_path / "sim_results.json")
+    assert (tmp_path / "addon" / "data" / results.FILE_NAME).exists()
+
+
+def test_a_failing_sim_reports_and_stores_nothing(tmp_path):
+
+    template = catalog.template(RET)
+
+    done = run_with(tmp_path, request_for(template), FakeServer(fail="kaputt"))
+
+    assert done["rec"] is None and "kaputt" in done["err"]
+    assert results.load_store(tmp_path / "sim_results.json") == {}
+
+
+def test_an_incomplete_request_never_starts_wowsims(tmp_path):
+
+    template = catalog.template(RET)
+
+    def no_server():
+        raise AssertionError("darf nicht starten")
+
+    done = {}
+    service.SimRun(
+        request_for(template, level=59), None, False, 1000, tmp_path,
+        finished=lambda rec, err: done.update(rec=rec, err=err),
+        server_factory=no_server, store_path=tmp_path / "s.json",
+        installer=lambda progress=None: None,
+    ).run()
+
+    assert done["rec"] is None and "60" in done["err"]
+
+
+def test_stale_means_the_gear_changed():
+
+    template = catalog.template(RET)
+
+    req = request_for(template)
+
+    assert not service.stale(req, {"fingerprint": "f1"})
+    assert service.stale(req, {"fingerprint": "alt"})
+    assert not service.stale(req, None)
+
+
+# --------------------------------------------------
+# wowsims selbst
+# --------------------------------------------------
+
+def test_every_release_asset_has_a_pinned_checksum():
+
+    for system in ("Windows", "Linux", "Darwin"):
+        for machine in ("x86_64", "arm64"):
+            name = wowsims.asset_name(system, machine)
+            assert name in wowsims.CHECKSUMS
+            assert len(wowsims.CHECKSUMS[name]) == 64
+
+    assert wowsims.asset_name("Linux", "i686") is None
+
+
+def test_announce_does_nothing_where_wowsims_cannot_run(tmp_path, monkeypatch):
+
+    (tmp_path / "data").mkdir()
+
+    monkeypatch.setattr(wowsims, "supported", lambda: False)
+
+    assert not service.announce(tmp_path)
+    assert not (tmp_path / "data" / results.FILE_NAME).exists()
+
+
+# --------------------------------------------------
+# Seite (offscreen)
+# --------------------------------------------------
+
+def test_page_lists_requests_shows_results_and_marks_stale():
+
+    import os
+    import types
+
+    pytest.importorskip("PySide6")
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+
+    from gui.theme.theme_manager import init_theme
+
+    try:
+        init_theme(types.SimpleNamespace(data={}, save=lambda: None))
+    except Exception:
+        pass
+
+    from gui.pages.sim import SimPage, ratio_text
+
+    manager = types.SimpleNamespace(state=types.SimpleNamespace(wow_path="/wow", addon_path=None))
+
+    page = SimPage(manager)
+
+    assert page.stack.currentIndex() == 0          # noch nichts gelesen: Leerzustand
+
+    template = catalog.template(RET)
+
+    req = request_for(template)
+
+    record = {"fingerprint": "alt", "at": 1, "title": template.title, "iterations": 5000,
+              "ref": "AttackPower", "ratios": [1, 0, 0, 0, 0, 0],
+              "ep": {"Strength": 2.5, "AttackPower": 1.0}, "se": {"Strength": 0.01},
+              "warnings": [], "wowsims": "v1.0.74"}
+
+    page._on_loaded(service.SimOverview([req], {"Testa-Realm": record}))
+
+    assert page.stack.currentIndex() == 1
+    assert page.tree.topLevelItemCount() == 1
+    assert page.tree.topLevelItem(0).text(1) == "Paladin"
+    assert page.tree.topLevelItem(0).text(3) == "veraltet"
+    assert page.template_box.count() > 1 and page.template_box.itemData(0) is None
+    assert page.template_box.itemText(0).startswith("Automatisch: " + template.title)
+    assert page.start_button.isEnabled()
+    assert page.weights.topLevelItem(0).text(0) == "Stärke"
+    assert "neu rechnen" in page.result_head.text()
+    assert ratio_text([0, 0, 0.6, 0, 1.15, 0]) == "Bedrohung × 0.6 + Tankgefahr (TMI) × 1.15"
+
+    page._on_loaded(service.SimOverview([request_for(template, level=59)], {}))
+
+    assert not page.start_button.isEnabled() and "60" in page.status.text()
+
+    assert app is not None

@@ -20,7 +20,7 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 |-------|--------|-------|-------|
 | 1 | Anfrage `WeintCodex_SavedData.sim`, Frage auf Stufe 60, Schalter, `/wc sim` | Addon `modules/simexport.lua` (1.1.18.0) | umgesetzt |
 | 1 | leerer Rückweg `data/companion_sim.lua` | Addon | ausgeliefert leer |
-| 2 | Anfrage lesen, wowsims-Server laden/prüfen/starten, rechnen, Rückweg schreiben | Companion | **offen** |
+| 2 | Anfrage lesen, wowsims-Server laden/prüfen/starten, rechnen, Rückweg schreiben, Seite „Sim“ | Companion `core/sim/`, `gui/pages/sim.py` (1.0.12) | umgesetzt |
 | 3 | Ergebnis im Tooltip, in Taschen und Questbelohnungen, Hinweis „neuer Sim empfohlen“ | Addon | **offen** |
 | 4 | Auktionshaus und optional Bulk-Sim | beide | **offen** |
 
@@ -115,41 +115,114 @@ hat. Eine Frage nach einer Funktion, die noch nichts tut, stellt das
 Addon nicht. Escape entscheidet nichts; dann kommt die Frage beim
 nächsten Einloggen wieder. Ab Werk ist alles aus.
 
-## Rückweg: das Ergebnis (Companion → Addon) — Entwurf
+## Rückweg: das Ergebnis (Companion → Addon)
 
 Wie die Live-Brücke (`live-bridge.md`): eine Lua-Datei im Addon-Ordner,
 `Interface/AddOns/WeintCodex/data/companion_sim.lua`, geschrieben **nur**
-von der Companion, gelesen **nur** vom Addon. WoW führt sie bei jedem
-`/reload` neu aus und schreibt sie nie zurück. Ins
-`WeintCodex_SavedData` zu schreiben ginge nicht: WoW überschreibt die
-Datei beim nächsten Reload mit dem Stand aus dem Speicher.
+von der Companion (`core/sim/results.py`, atomar, nur bei geändertem
+Inhalt), gelesen **nur** vom Addon. WoW führt sie bei jedem `/reload` neu
+aus und schreibt sie nie zurück. Ins `WeintCodex_SavedData` zu schreiben
+ginge nicht: WoW überschreibt die Datei beim nächsten Reload mit dem
+Stand aus dem Speicher.
 
-Fest ist für Phase 1 nur der Kopf, denn an ihm erkennt das Addon, dass
-die Companion rechnen kann:
+Die Companion schreibt die Datei bei **jeder Addon-Erkennung**
+(`CompanionManager.detect_addon()` → `core.sim.service.announce`), auch
+ohne Ergebnis. Daran erkennt das Addon, dass es fragen darf, und ein
+Addon-Update, das die leere Datei mitbringt, verliert nichts: maßgeblich
+ist `sim_results.json` im Datenordner der Companion, die Datei im Addon
+ist eine Abschrift davon. Auf Systemen, für die es wowsims nicht gibt
+(32 Bit), schreibt die Companion nichts – dann fragt das Addon auch nicht.
 
 ```lua
 WeintCodex_CompanionSim = {
-  v = 1,                       -- Fassung; ohne Zahl gilt die Tabelle als nicht da
-  companionVersion = "1.1.0",
-  writtenAt = 1797400000,
-  results = { ["Name-Realm"] = { ... } },   -- Phase 2/3, noch nicht festgelegt
+  ["v"] = 1,                        -- Fassung; ohne Zahl gilt die Tabelle als nicht da
+  ["companionVersion"] = "1.0.12",
+  ["wowsims"] = "v1.0.74",
+  ["writtenAt"] = 1797428290,
+  ["results"] = {
+    ["Name-Realm"] = {
+      ["fingerprint"] = "1a2b3c4d",  -- aus der Anfrage; weicht er ab: veraltet
+      ["at"] = 1797428290,          -- gerechnet um (Unixzeit)
+      ["title"] = "Vergeltung – Standard – Schlachtzug",
+      ["spec"] = "SpecRetributionPaladin",
+      ["variant"] = "raid",         -- "raid", "tank" (mit Heilmodell) oder "solo"
+      ["talents"] = "050250002-501-05233011201301351",   -- wie gesimt
+      ["iterations"] = 5000,
+      ["ref"] = "AttackPower",      -- Bezugswert, sein Gewicht ist 1
+      ["ep"] = { ["Strength"] = 2.5, ["HitRating"] = 7.23, ... },
+      ["se"] = { ["Strength"] = 0.005, ["HitRating"] = 0.33, ... },
+      ["warnings"] = { "…", ... },  -- fehlt, wenn leer
+      ["raceFallback"] = true,      -- nur, wenn das Volk ersetzt wurde
+    },
+  },
 }
 ```
 
-Für `results` ist vorgesehen (Phase 2/3, wird hier festgelegt, bevor es
-gebaut wird): `fingerprint` der Anfrage, auf der es beruht (weicht sie
-ab, ist das Ergebnis veraltet), gewählte Spezialisierung und
-Talentstring, Iterationen, DPS/TPS/HPS mit Standardfehler, Statgewichte
-(EP) mit Standardfehler und Bezugswert sowie die Einstellungen des
-Kampfes (Raid oder allein, Dauer, Ziel). Wichtig bleibt dabei: ein
-Unterschied innerhalb des Standardfehlers ist **kein** Upgrade.
+- **Schlüssel** sind immer Zeichenketten (`core/lua_table.to_lua`); die
+  Namen der Werte sind die von wowsims ohne `Stat`/`PseudoStat`
+  (`Strength`, `SpellDamage`, `MainHandDps`, `SchoolHitPercentHoly` …).
+  Pseudowerte in Prozent gelten **je 1 %**, nicht je Punkt.
+- **`ep`** ist schon gemischt: Summe aus Verhältnis × EP je Kennzahl
+  (DPS, HPS, TPS, DTPS, TMI, Todeswahrscheinlichkeit), genau wie die
+  Oberfläche von wowsims (`scaledEpValue`). Die Verhältnisse sind die von
+  wowsims (`epRatios` der Spezialisierung, sonst `getDefaultEpRatios`):
+  Schaden 1; Heiler HPS 1; Tanks TPS 1 + DTPS 1 – beim Schutzpaladin
+  ist das der Vorgabewert von wowsims, **keine** eigene Annahme;
+  Schutzkrieger TPS 0,6 + TMI 1,15; Bär wie in wowsims (`BearEpRatios`).
+- **`se`** ist der Standardfehler (Standardabweichung / √Stichproben),
+  über die Kennzahlen als unabhängig zusammengerechnet. Ein Unterschied
+  innerhalb von etwa zwei `se` ist **kein** Upgrade; Codex muss das so
+  zeigen (Phase 3).
+- **Absolute Zahlen** (DPS eines Kampfes) stehen bewusst nicht darin:
+  sie hängen an Vorlage, Buffs und Dauer und wären im Spiel nur eine
+  Zahl, die nach mehr aussieht, als sie weiß.
+- **Veraltet** ist ein Ergebnis, sobald der `fingerprint` der aktuellen
+  Anfrage (Ausrüstung + Talente + Berufe) ein anderer ist.
+
+### Wie die Companion rechnet (Phase 2)
+
+1. **wowsims laden** (`core/sim/wowsims.py`): Release `v1.0.74` von
+   github.com, Datei je System (`wowsimforever_{windows,linux,darwin}_{amd64,arm64}.zip`),
+   Prüfsumme **fest im Code** (`CHECKSUMS`, aus `checksums.txt` des
+   Releases) – stimmt sie nicht, wird nichts entpackt. Aus dem Archiv
+   wird nur die Programmdatei genommen. Ablage:
+   `<Datenordner>/wowsims/v1.0.74/`. Ein neuer Stand von wowsims ist eine
+   neue Companion-Version, nie ein stilles Nachladen.
+2. **Server starten**: `-host 127.0.0.1:<freier Port> -launch=false -nvc`,
+   nur lokal, beendet nach jedem Sim.
+3. **Vorlage wählen** (`core/sim/catalog.py`): aus
+   `resources/wowsims/templates.json` (erzeugt von
+   `scripts/import_wowsims.py` aus den Testkonfigurationen von wowsims:
+   Begegnung, Buffs, Rotation, Verbrauchsgüter, Statliste). Die Talente
+   der Anfrage (`definitionID → Rang`) werden über
+   `resources/wowsims/talents.json` in den Talentstring von wowsims
+   übersetzt; vorgewählt ist die Vorlage mit demselben Hauptbaum und dem
+   geringsten Abstand. Der Spieler kann eine andere wählen, „allein“
+   (ein Ziel, 60 s) oder Schlachtzug, und 2 000/5 000/20 000 Durchläufe.
+4. **Anfrage bauen** (`core/sim/build.py`): Ausrüstung aus den
+   Itemstrings (ID, Verzauberung, Zufallssuffix), Volk, Talente, die zwei
+   höchsten Berufe. **Der Release-Server hat keine eigene
+   Gegenstandsdatenbank**; die Anfrage trägt deshalb eine Teilmenge der
+   Datenbank, die derselbe Server unter
+   `/forever/assets/database/db.json` und `leftover_db.json` ausliefert
+   (genutzte Gegenstände und Verzauberungen, Buff-Gegenstände der
+   Vorlage, alle Zufallssuffixe, Verbrauchsgüter, Zaubereffekte – ohne
+   die letzten beiden bricht wowsims ab). Was wowsims nicht kennt, fällt
+   heraus und steht als Hinweis im Ergebnis.
+5. **Rechnen**: `POST /statWeightsAsync?requestId=…`, dann
+   `/asyncProgress` abfragen; Abbrechen über `/abortById`.
+6. **Merken und schreiben**: `sim_results.json`, danach
+   `data/companion_sim.lua`.
 
 ## Grenzen, die auch Phase 2/3 nicht aufheben
 
 - **Wiederherstellung (Druide, Schamane):** wowsims hat dafür nur den
   Gearplaner, keinen Sim. Codex zeigt dort nichts an, statt zu raten.
-- **Tanks** sind ein Mix aus Bedrohung und Überleben (wowsims:
-  `epRatios`). Für den Schutzpaladin gibt wowsims kein Verhältnis vor;
-  ein angenommenes muss im Spiel als Annahme erkennbar sein.
+- **Tanks** sind ein Mix aus Bedrohung und Überleben – mit den
+  Verhältnissen von wowsims, nicht mit eigenen (siehe oben).
+- **Vorlagen sind Annahmen über den Kampf** (Buffs, Begegnung, Dauer).
+  Sie kommen aus den Testkonfigurationen von wowsims und stehen mit ihrem
+  Namen am Ergebnis; Gewichte gelten für diese Vorlage, nicht für jeden
+  Kampf.
 - **Unter Stufe 60** rechnet wowsims nicht. Beim Leveln gibt es deshalb
   keine Gewichte aus dem Sim, und Codex erfindet keine.

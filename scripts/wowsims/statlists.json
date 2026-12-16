@@ -1,0 +1,347 @@
+{
+ "SpecBalanceDruid": {
+  "stats": [
+   "StatIntellect",
+   "StatSpellDamage",
+   "StatArcaneDamage",
+   "StatNatureDamage",
+   "StatSpellPiercing",
+   "StatHitRating",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatMP5",
+   "StatSpirit"
+  ],
+  "pseudo": [],
+  "ref": "StatSpellDamage"
+ },
+ "SpecFeralCatDruid": {
+  "stats": [
+   "StatStrength",
+   "StatAgility",
+   "StatAttackPower",
+   "StatPhysicalDamage",
+   "StatHitRating",
+   "StatExpertiseRating",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatArmorPenetration"
+  ],
+  "pseudo": [
+   "PseudoStatMainHandDps",
+   "PseudoStatFeralCombatSkill"
+  ],
+  "ref": "StatStrength"
+ },
+ "SpecFeralBearDruid": {
+  "stats": [
+   "StatStamina",
+   "StatHP5",
+   "StatAgility",
+   "StatStrength",
+   "StatAttackPower",
+   "StatArmor",
+   "StatBonusArmor",
+   "StatArmorNoMods",
+   "StatDodgeRating",
+   "StatDefenseRating",
+   "StatHitRating",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatExpertiseRating",
+   "StatPhysicalDamage",
+   "StatArmorPenetration"
+  ],
+  "pseudo": [
+   "PseudoStatMainHandDps",
+   "PseudoStatFeralCombatSkill"
+  ],
+  "ref": "StatStrength"
+ },
+ "SpecRestorationDruid": {
+  "stats": [
+   "StatIntellect",
+   "StatSpirit",
+   "StatHealingPower",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatMP5"
+  ],
+  "pseudo": [],
+  "ref": "StatHealingPower"
+ },
+ "SpecHunter": {
+  "stats": [
+   "StatAgility",
+   "StatStrength",
+   "StatIntellect",
+   "StatSpirit",
+   "StatMP5",
+   "StatAttackPower",
+   "StatRangedAttackPower",
+   "StatArmorPenetration",
+   "StatHitRating",
+   "StatHasteRating",
+   "StatCritRating",
+   "StatExpertiseRating",
+   "StatPhysicalDamage"
+  ],
+  "pseudo": [
+   "PseudoStatRangedHitPercent",
+   "PseudoStatRangedCritPercent",
+   "PseudoStatMainHandDps",
+   "PseudoStatOffHandDps",
+   "PseudoStatRangedDps"
+  ],
+  "ref": "StatAgility"
+ },
+ "SpecMage": {
+  "stats": [
+   "StatIntellect",
+   "StatSpirit",
+   "StatSpellDamage",
+   "StatArcaneDamage",
+   "StatFrostDamage",
+   "StatFireDamage",
+   "StatSpellPiercing",
+   "StatHitRating",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatMana",
+   "StatMP5"
+  ],
+  "pseudo": [
+   "PseudoStatSchoolHitPercentArcane",
+   "PseudoStatSchoolHitPercentFire",
+   "PseudoStatSchoolHitPercentFrost"
+  ],
+  "ref": "StatSpellDamage"
+ },
+ "SpecHolyPaladin": {
+  "stats": [
+   "StatIntellect",
+   "StatSpirit",
+   "StatHealingPower",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatMP5"
+  ],
+  "pseudo": [],
+  "ref": "StatHealingPower"
+ },
+ "SpecProtectionPaladin": {
+  "stats": [
+   "StatStamina",
+   "StatHP5",
+   "StatStrength",
+   "StatSpellDamage",
+   "StatHolyDamage",
+   "StatAgility",
+   "StatAttackPower",
+   "StatHitRating",
+   "StatHasteRating",
+   "StatCritRating",
+   "StatArmorPenetration",
+   "StatExpertiseRating",
+   "StatDefenseRating",
+   "StatBlockRating",
+   "StatBlockValue",
+   "StatDodgeRating",
+   "StatParryRating",
+   "StatArmor",
+   "StatBonusArmor",
+   "StatArmorNoMods"
+  ],
+  "pseudo": [
+   "PseudoStatMainHandDps",
+   "PseudoStatRangedHitPercent"
+  ],
+  "ref": "StatStrength"
+ },
+ "SpecRetributionPaladin": {
+  "stats": [
+   "StatStrength",
+   "StatAgility",
+   "StatIntellect",
+   "StatSpellDamage",
+   "StatHolyDamage",
+   "StatSpellPiercing",
+   "StatAttackPower",
+   "StatArmorPenetration",
+   "StatHitRating",
+   "StatHasteRating",
+   "StatCritRating",
+   "StatExpertiseRating",
+   "StatMP5"
+  ],
+  "pseudo": [
+   "PseudoStatMainHandDps",
+   "PseudoStatSchoolHitPercentHoly",
+   "PseudoStatRangedHitPercent"
+  ],
+  "ref": "StatAttackPower"
+ },
+ "SpecDpsPriest": {
+  "stats": [
+   "StatIntellect",
+   "StatSpellDamage",
+   "StatShadowDamage",
+   "StatHolyDamage",
+   "StatSpellPiercing",
+   "StatHitRating",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatMana",
+   "StatMP5",
+   "StatSpirit"
+  ],
+  "pseudo": [
+   "PseudoStatSchoolHitPercentShadow",
+   "PseudoStatSchoolHitPercentHoly"
+  ],
+  "ref": "StatSpellDamage"
+ },
+ "SpecHealerPriest": {
+  "stats": [
+   "StatIntellect",
+   "StatSpirit",
+   "StatHealingPower",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatMP5",
+   "StatMana"
+  ],
+  "pseudo": [],
+  "ref": "StatHealingPower"
+ },
+ "SpecRogue": {
+  "stats": [
+   "StatStamina",
+   "StatAgility",
+   "StatStrength",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatHitRating",
+   "StatExpertiseRating",
+   "StatArmorPenetration",
+   "StatSpellPiercing",
+   "StatAttackPower",
+   "StatPhysicalDamage"
+  ],
+  "pseudo": [
+   "PseudoStatMainHandDps",
+   "PseudoStatOffHandDps"
+  ],
+  "ref": "StatAttackPower"
+ },
+ "SpecElementalShaman": {
+  "stats": [
+   "StatIntellect",
+   "StatSpirit",
+   "StatSpellDamage",
+   "StatFireDamage",
+   "StatNatureDamage",
+   "StatSpellPiercing",
+   "StatHitRating",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatMP5"
+  ],
+  "pseudo": [],
+  "ref": "StatSpellDamage"
+ },
+ "SpecEnhancementShaman": {
+  "stats": [
+   "StatStrength",
+   "StatAgility",
+   "StatIntellect",
+   "StatSpirit",
+   "StatAttackPower",
+   "StatHitRating",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatExpertiseRating",
+   "StatArmorPenetration",
+   "StatSpellDamage",
+   "StatFireDamage",
+   "StatNatureDamage",
+   "StatSpellPiercing"
+  ],
+  "pseudo": [
+   "PseudoStatMainHandDps"
+  ],
+  "ref": "StatAttackPower"
+ },
+ "SpecRestorationShaman": {
+  "stats": [
+   "StatIntellect",
+   "StatSpirit",
+   "StatHealingPower",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatMP5"
+  ],
+  "pseudo": [],
+  "ref": "StatHealingPower"
+ },
+ "SpecWarlock": {
+  "stats": [
+   "StatStamina",
+   "StatIntellect",
+   "StatSpirit",
+   "StatSpellDamage",
+   "StatShadowDamage",
+   "StatFireDamage",
+   "StatHitRating",
+   "StatCritRating",
+   "StatHasteRating",
+   "StatSpellPiercing",
+   "StatMP5"
+  ],
+  "pseudo": [],
+  "ref": "StatSpellDamage"
+ },
+ "SpecDpsWarrior": {
+  "stats": [
+   "StatStrength",
+   "StatAgility",
+   "StatAttackPower",
+   "StatArmorPenetration",
+   "StatHitRating",
+   "StatHasteRating",
+   "StatCritRating",
+   "StatExpertiseRating"
+  ],
+  "pseudo": [
+   "PseudoStatMainHandDps",
+   "PseudoStatOffHandDps"
+  ],
+  "ref": "StatStrength"
+ },
+ "SpecProtectionWarrior": {
+  "stats": [
+   "StatStamina",
+   "StatHP5",
+   "StatStrength",
+   "StatAgility",
+   "StatAttackPower",
+   "StatHitRating",
+   "StatHasteRating",
+   "StatCritRating",
+   "StatArmorPenetration",
+   "StatExpertiseRating",
+   "StatDefenseRating",
+   "StatBlockRating",
+   "StatBlockValue",
+   "StatDodgeRating",
+   "StatParryRating",
+   "StatArmor",
+   "StatBonusArmor",
+   "StatArmorNoMods"
+  ],
+  "pseudo": [
+   "PseudoStatMainHandDps"
+  ],
+  "ref": "StatStrength"
+ }
+}

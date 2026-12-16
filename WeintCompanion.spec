@@ -37,6 +37,9 @@ a = Analysis(
         ("packaging/linux/updater.sh", "packaging/linux"),
         ("packaging/macos/updater.sh", "packaging/macos"),
         ["resources/icons", "resources/icons"],
+        # Vorlagen, Talentbäume und Lizenz von wowsims/forever für die
+        # Seite "Sim" (core/sim/catalog.py, docs/sim-bridge.md).
+        ["resources/wowsims", "resources/wowsims"],
         ("CHANGELOG.md", "."),
     ],
     hiddenimports=[
@@ -47,6 +50,13 @@ a = Analysis(
         # Programmdatei selbst sammelt der Hook aus
         # pyinstaller-hooks-contrib (hook-imageio_ffmpeg).
         "imageio_ffmpeg",
+        # Die Nachrichten an wowsims (core/sim/pb, erzeugt). protobuf
+        # lädt Teile über importlib; ohne diese Zeilen fehlen sie im
+        # gepackten Programm, ohne dass der Start es merkt.
+        "google.protobuf",
+        "google.protobuf.json_format",
+        "core.sim.pb.api_pb2",
+        "core.sim.pb.common_pb2",
     ],
     hookspath=[],
     hooksconfig={},

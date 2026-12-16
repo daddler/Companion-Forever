@@ -46,6 +46,7 @@ def test_expected_navigation_order():
         "CHARACTERS",
         "INVENTORY",
         "PROFESSIONS",
+        "SIM",
         "SOUNDS",
         "ADDON",
         "ADDON_ERRORS",
@@ -85,6 +86,7 @@ def test_the_raid_center_rests_and_is_not_in_the_column():
         "Meine Charaktere",
         "Bestand",
         "Berufe",
+        "Sim",
         "Töne",
     ]
 

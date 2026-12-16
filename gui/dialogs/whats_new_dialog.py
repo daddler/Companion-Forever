@@ -320,6 +320,19 @@ TOUR_PAGES: tuple[TourPage, ...] = (
     ),
 
     TourPage(
+        "academy", "Dein Spiel",
+        "Sim — was ist dir ein Punkt wert",
+        "Unter **Sim** rechnet die Companion mit wowsims/forever, wie viel "
+        "dir ein Punkt Stärke, Treffer oder Zaubermacht mit genau deiner "
+        "Ausrüstung bringt. Die Anfrage legt WeintCodex auf Stufe 60 an "
+        "(einmal fragen, dann /wc sim an); nach einem /reload steht das "
+        "Ergebnis im Spiel.\n\n"
+        "Gerechnet wird auf diesem Rechner. Für Heiler-Wiederherstellung "
+        "von Druide und Schamane hat wowsims keinen Sim - dort steht das "
+        "auch so da.",
+    ),
+
+    TourPage(
         "changelog", "System",
         "Addon-Fehler — zum Weiterschicken",
         "Fängt WeintCodex im Spiel einen eigenen Fehler, steht er unter "

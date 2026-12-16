@@ -1,0 +1,199 @@
+"""
+Die Sim-Anfragen des Addons, gelesen aus dem Spielstand.
+
+WeintCodex (ab 1.1.18.0, `modules/simexport.lua`) legt je Charakter auf
+Stufe 60 in `WeintCodex_SavedData.sim[Name-Realm].request` ab, was zu
+rechnen ist. Diese Datei wird hier **nur gelesen**. Aufbau und Regeln:
+docs/sim-bridge.md.
+
+Unterschieden wird wie im Addon: `unknown` (Gegenstand da, aber kein
+Link) ist nicht `empty`, und `talents is None` heißt unbekannt, nicht
+"keine Talente".
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from core.lua_reader import LuaReadError, read_variable
+
+
+VARIABLE = "WeintCodex_SavedData"
+
+CONTRACT_VERSION = 1
+
+
+@dataclass
+class SimRequest:
+
+    key: str
+
+    enabled: bool | None = None
+
+    version: int = 0
+
+    updated: int = 0
+
+    level: int | None = None
+
+    class_token: str = ""
+
+    race: str = ""
+
+    faction: str = ""
+
+    gear: dict = field(default_factory=dict)
+
+    empty: list = field(default_factory=list)
+
+    unknown: list = field(default_factory=list)
+
+    talents: dict | None = None
+
+    professions: dict | None = None
+
+    fingerprint: str = ""
+
+    @property
+    def name(self) -> str:
+        return self.key.split("-", 1)[0]
+
+    @property
+    def realm(self) -> str:
+        return self.key.split("-", 1)[1] if "-" in self.key else ""
+
+    @property
+    def has_request(self) -> bool:
+        return self.version > 0
+
+    def problems(self) -> list[str]:
+        """Was einen Sim verhindert - leer, wenn gerechnet werden kann."""
+
+        out = []
+        if not self.has_request:
+            out.append("Noch keine Anfrage vom Addon (im Spiel einschalten, dann /reload).")
+            return out
+        if self.version != CONTRACT_VERSION:
+            out.append(f"Anfrage in Fassung {self.version} - diese Companion kennt Fassung {CONTRACT_VERSION}.")
+        if self.level is not None and self.level < 60:
+            out.append(f"Stufe {self.level}: wowsims rechnet nur Stufe 60.")
+        if self.unknown:
+            out.append("Nicht alle Gegenstände waren geladen (" + ", ".join(self.unknown)
+                       + ") - im Spiel kurz warten und /reload.")
+        if self.talents is None:
+            out.append("Die Talente hat der Client nicht genannt.")
+        if not self.gear:
+            out.append("Keine Ausrüstung in der Anfrage.")
+        return out
+
+
+@dataclass
+class SimRequests:
+
+    characters: list = field(default_factory=list)
+
+    error: str = ""
+
+    def get(self, key: str) -> SimRequest | None:
+        for c in self.characters:
+            if c.key == key:
+                return c
+        return None
+
+
+def _list(value) -> list:
+    if isinstance(value, dict):
+        return [value[k] for k in sorted(k for k in value if isinstance(k, int))]
+    if isinstance(value, list):
+        return list(value)
+    return []
+
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_requests(saved) -> SimRequests:
+    out = SimRequests()
+    sim = saved.get("sim") if isinstance(saved, dict) else None
+    if not isinstance(sim, dict):
+        return out
+
+    for key, entry in sim.items():
+        if not isinstance(key, str) or not isinstance(entry, dict):
+            continue
+        enabled = entry.get("enabled")
+        req = SimRequest(key=key, enabled=enabled if isinstance(enabled, bool) else None)
+        raw = entry.get("request")
+        if isinstance(raw, dict):
+            req.version = _int(raw.get("v")) or 0
+            req.updated = _int(raw.get("updated")) or 0
+            req.level = _int(raw.get("level"))
+            req.class_token = str(raw.get("class") or "")
+            req.race = str(raw.get("race") or "")
+            req.faction = str(raw.get("faction") or "")
+            gear = raw.get("gear")
+            if isinstance(gear, dict):
+                req.gear = {str(k): str(v) for k, v in gear.items() if isinstance(v, str)}
+            req.empty = [str(x) for x in _list(raw.get("empty"))]
+            req.unknown = [str(x) for x in _list(raw.get("unknown"))]
+            talents = raw.get("talents")
+            if isinstance(talents, dict):
+                req.talents = {}
+                for d, r in talents.items():
+                    d, r = _int(d), _int(r)
+                    if d is not None and r is not None:
+                        req.talents[d] = r
+            profs = raw.get("professions")
+            if isinstance(profs, dict):
+                req.professions = {}
+                for k, v in profs.items():
+                    if isinstance(v, dict) and _int(v.get("rank")) is not None:
+                        req.professions[str(k)] = {"rank": _int(v.get("rank")), "max": _int(v.get("max"))}
+            req.fingerprint = str(raw.get("fingerprint") or "")
+        out.characters.append(req)
+
+    out.characters.sort(key=lambda c: (not c.has_request, c.key.lower()))
+    return out
+
+
+def read_file(path: Path) -> SimRequests:
+    try:
+        text = Path(path).read_text(encoding="latin-1")
+    except OSError as exc:
+        return SimRequests(error=f"{path}: {exc}")
+    try:
+        saved = read_variable(text, VARIABLE)
+    except (LuaReadError, RecursionError, IndexError) as exc:
+        return SimRequests(error=f"{Path(path).name}: nicht lesbar ({exc})")
+    return parse_requests(saved or {})
+
+
+def merge(results) -> SimRequests:
+    """Mehrere Konten: der neueste Stand je Charakter gewinnt."""
+
+    out = SimRequests()
+    best: dict[str, SimRequest] = {}
+    errors = []
+    for res in results:
+        if res.error:
+            errors.append(res.error)
+        for c in res.characters:
+            have = best.get(c.key)
+            if have is None or c.updated > have.updated:
+                best[c.key] = c
+    out.characters = sorted(best.values(), key=lambda c: (not c.has_request, c.key.lower()))
+    out.error = "; ".join(errors)
+    return out
+
+
+def load(wow_path, addon_path=None) -> SimRequests:
+    """Liest Dateien - aus einem Thread, nie aus `refresh()`."""
+
+    from core.backup import saved_variable_files
+
+    return merge(read_file(path) for path in saved_variable_files(wow_path))

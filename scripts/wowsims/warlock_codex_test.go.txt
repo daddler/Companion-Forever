@@ -1,0 +1,13 @@
+package warlock
+
+import (
+	"testing"
+
+	"github.com/wowsims/forever/sim/core/proto"
+)
+
+func TestCodexWarlockBuilds(t *testing.T) {
+	for _, b := range []string{"demo_fire_brand", "demo_shadow_brand", "destro", "sm_ruin"} {
+		runBuildSuite(t, b, b, proto.Race_RaceOrc)
+	}
+}

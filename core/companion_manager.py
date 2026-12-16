@@ -857,6 +857,17 @@ class CompanionManager(QObject):
             return
 
         #
+        # 1.0.12: der Rückweg der Sims (docs/sim-bridge.md). Liegt er im
+        # Addon, weiß WeintCodex, dass diese Companion rechnen kann - und
+        # ein Update des Addons, das die leere Datei mitbringt, verliert
+        # die Ergebnisse nicht. Schreibt nur, wenn sich etwas ändert.
+        #
+
+        from core.sim.service import announce
+
+        announce(addon_path)
+
+        #
         # Companion Queue prüfen
         #
 

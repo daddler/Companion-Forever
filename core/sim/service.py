@@ -1,0 +1,157 @@
+"""
+Der Ablauf eines Sims - ohne Qt, damit er sich prüfen lässt.
+
+    wowsims laden (einmal) -> Server starten -> Datenbank vom Server holen
+    -> Anfrage bauen -> Statgewichte rechnen -> verdichten -> merken
+    -> data/companion_sim.lua schreiben -> Server beenden
+
+Läuft in einem Thread der Seite (gui/pages/sim.py); Rückmeldungen über
+die übergebenen Funktionen. Ein Sim zur Zeit.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+
+from core.sim import build as sim_build
+from core.sim import catalog, results, wowsims
+
+
+log = logging.getLogger(__name__)
+
+ITERATIONS = (2000, 5000, 20000)
+DEFAULT_ITERATIONS = 5000
+
+
+def announce(addon_path) -> bool:
+    """
+    Legt den Rückweg an (oder hält ihn aktuell), wenn diese Companion
+    rechnen kann. Erst daran erkennt das Addon, dass es fragen darf.
+    """
+
+    if not wowsims.supported():
+        return False
+    try:
+        return results.write_addon_file(addon_path, results.load_store())
+    except Exception as exc:  # nie den Start der App stören
+        log.warning(f"Sim-Rückweg nicht geschrieben: {exc}")
+        return False
+
+
+class SimRun:
+
+    def __init__(self, request, template_id: str | None, solo: bool, iterations: int, addon_path,
+                 status=None, progress=None, finished=None, server_factory=None, store_path=None,
+                 installer=None):
+        self.request = request
+        self.template_id = template_id
+        self.solo = solo
+        self.iterations = int(iterations)
+        self.addon_path = addon_path
+        self._status = status or (lambda text: None)
+        self._progress = progress or (lambda done, total: None)
+        self._finished = finished or (lambda rec, error: None)
+        self._server_factory = server_factory or (lambda: wowsims.Server())
+        self._store_path = store_path
+        self._installer = installer or wowsims.install
+        self._cancel = threading.Event()
+
+    def cancel(self):
+        self._cancel.set()
+
+    def start(self):
+        threading.Thread(target=self.run, name="SimRun", daemon=True).start()
+
+    # --------------------------------------------------
+
+    def pick_template(self):
+        req = self.request
+        tal = catalog.talent_string(catalog.CLASS_FILES.get(req.class_token.upper(), ""), req.talents or {})
+        if self.template_id:
+            t = catalog.template(self.template_id)
+            if t is None:
+                raise wowsims.SimError("Diese Vorlage gibt es nicht mehr.")
+            return t
+        t, why = catalog.choose(req.class_token, tal, solo=self.solo)
+        if t is None:
+            raise wowsims.SimError(why)
+        return t
+
+    def run(self):
+        try:
+            rec = self._run()
+        except wowsims.SimError as exc:
+            self._finished(None, str(exc))
+        except Exception as exc:  # unerwartet: melden statt still sterben
+            log.exception("Sim fehlgeschlagen")
+            self._finished(None, f"Unerwarteter Fehler: {exc}")
+        else:
+            self._finished(rec, "")
+
+    def _run(self) -> dict:
+        problems = self.request.problems()
+        if problems:
+            raise wowsims.SimError(" ".join(problems))
+        template = self.pick_template()
+
+        self._status("Bereite wowsims vor …")
+        self._installer(progress=self._status)
+
+        self._status("Starte wowsims …")
+        with self._server_factory() as server:
+            self._status("Lade Gegenstandsdaten …")
+            main = server.get_json("/forever/assets/database/db.json")
+            try:
+                leftover = server.get_json("/forever/assets/database/leftover_db.json")
+            except wowsims.SimError:
+                leftover = {}
+            db = sim_build.ItemDatabase.from_json(main, leftover)
+
+            built = sim_build.build(self.request, template, db, self.iterations)
+            self._status(f"Rechne {template.title} mit {self.iterations} Durchläufen …")
+            result = server.stat_weights(built.request, on_progress=self._progress, cancelled=self._cancel.is_set)
+
+        summary = results.summarize(result, built.request, template)
+        rec = results.record(self.request, built, summary, self.iterations)
+
+        store = results.load_store(self._store_path)
+        store[self.request.key] = rec
+        results.save_store(store, self._store_path)
+        if not results.write_addon_file(self.addon_path, store):
+            rec.setdefault("warnings", []).append("Datei für das Addon nicht geschrieben (Addon-Ordner nicht gefunden).")
+        return rec
+
+
+# --------------------------------------------------
+# Für die Seite: Anfragen und gemerkte Ergebnisse in einem Zug
+# --------------------------------------------------
+
+class SimOverview:
+    """Was die Seite zeigt; gelesen im Thread des Laders."""
+
+    def __init__(self, characters=None, store=None, error: str = ""):
+        self.characters = list(characters or [])
+        self.store = dict(store or {})
+        self.error = error
+
+    def get(self, key: str):
+        for c in self.characters:
+            if c.key == key:
+                return c
+        return None
+
+
+def overview(wow_path, addon_path=None) -> SimOverview:
+    from core.sim import requests as sim_requests
+
+    reqs = sim_requests.load(wow_path, addon_path) if wow_path else sim_requests.SimRequests()
+    return SimOverview(reqs.characters, results.load_store(), reqs.error)
+
+
+def stale(request, record: dict | None) -> bool:
+    """Passt das gemerkte Ergebnis nicht mehr zur angelegten Ausrüstung?"""
+
+    if not record or not request or not request.fingerprint:
+        return False
+    return record.get("fingerprint") != request.fingerprint

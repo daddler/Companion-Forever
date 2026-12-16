@@ -1,0 +1,11 @@
+package holy
+
+import (
+	"testing"
+
+	"github.com/wowsims/forever/sim/core"
+)
+
+func TestCodexHoly(t *testing.T) {
+	core.CodexRaidRequest("TestCodexHolyPaladin", "holy_testing", raidHealingRequest("holy_testing", StandardTalents))
+}

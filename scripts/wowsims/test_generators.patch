@@ -1,0 +1,15 @@
+diff --git a/sim/core/test_generators.go b/sim/core/test_generators.go
+index 65570be..24e9d93 100644
+--- a/sim/core/test_generators.go
++++ b/sim/core/test_generators.go
+@@ -618,6 +618,10 @@ func (config CharacterSuiteConfig) defaultPlayerAndRaid() (*proto.Player, *proto
+ 
+ // Generates a full test suite for a character.
+ func FullCharacterTestSuiteGenerator(configs []CharacterSuiteConfig) []TestGenerator {
++	if codexEnabled() {
++		codexRun(codexSuiteName(), configs)
++		return nil
++	}
+ 	testIndex := 0
+ 	return MapSlice(configs, func(config CharacterSuiteConfig) TestGenerator {
+ 		allRaces := append(config.OtherRaces, config.Race)

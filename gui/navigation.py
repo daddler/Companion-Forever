@@ -82,17 +82,18 @@ class PageId(IntEnum):
     CHARACTERS = 1
     INVENTORY = 2
     PROFESSIONS = 3
-    SOUNDS = 4
+    SIM = 4
+    SOUNDS = 5
 
     #
     # SYSTEM
     #
 
-    ADDON = 5
-    ADDON_ERRORS = 6
-    CONNECTIONS = 7
-    SETTINGS = 8
-    LOGS = 9
+    ADDON = 6
+    ADDON_ERRORS = 7
+    CONNECTIONS = 8
+    SETTINGS = 9
+    LOGS = 10
 
 
 #
@@ -298,6 +299,7 @@ def build_page_specs() -> tuple[PageSpec, ...]:
     from gui.pages.overview import OverviewPage
     from gui.pages.professions import ProfessionsPage
     from gui.pages.settings import SettingsPage
+    from gui.pages.sim import SimPage
     from gui.pages.sounds import SoundsPage
 
     return (
@@ -354,6 +356,22 @@ def build_page_specs() -> tuple[PageSpec, ...]:
             page_factory=ProfessionsPage,
             scroll=False,
             attribute="professions",
+        ),
+
+        #
+        # Neu in 1.0.12: Statgewichte für die angelegte Ausrüstung,
+        # gerechnet mit wowsims (docs/sim-bridge.md). Ohne Scrollbereich
+        # der Seite - die Listen scrollen selbst.
+        #
+
+        PageSpec(
+            page_id=PageId.SIM,
+            label="Sim",
+            group=GROUP_GAME,
+            icon="academy",
+            page_factory=SimPage,
+            scroll=False,
+            attribute="sim",
         ),
 
         #

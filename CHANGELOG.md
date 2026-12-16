@@ -2,6 +2,19 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.0.12
+
+**Neu: Sim – was ist dir ein Punkt wert?** Die neue Seite „Sim“ rechnet mit
+wowsims/forever die Statgewichte für genau die Ausrüstung und die Talente,
+die dein Charakter im Spiel trägt: wie viel Schaden (bei Tanks Bedrohung und
+Überleben, bei Heilern Heilung) ein Punkt Stärke, Treffer, Zaubermacht …
+bringt, mit Unsicherheit. Die Anfrage legt WeintCodex ab Version 1.1.18.0 auf
+Stufe 60 an; das Ergebnis schreibt die Companion ins Addon, nach einem
+`/reload` ist es im Spiel. Gerechnet wird auf deinem Rechner; wowsims (MIT)
+lädt die Companion beim ersten Sim einmal herunter und prüft die Datei gegen
+eine fest hinterlegte Prüfsumme. Für Wiederherstellung (Druide, Schamane) hat
+wowsims keinen Sim – die Seite sagt das, statt etwas zu erfinden.
+
 ## 1.0.11
 
 **Logo statt Fragezeichen in der Addon-Liste.** Der Ordner „WeintCodex Töne“,

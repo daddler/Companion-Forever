@@ -1,0 +1,213 @@
+"""
+Aus Anfrage (Addon) und Vorlage (wowsims) die StatWeightsRequest bauen.
+
+Der veröffentlichte wowsims-Server trägt **keine** Gegenstandsdatenbank:
+er kennt nur, was die Anfrage in `player.database` mitbringt - genau
+wie die Weboberfläche von wowsims (ui/sim/proto/gear.ts, toDatabase).
+Die Datenbank liefert der Server selbst aus (/forever/assets/database/
+db.json und leftover_db.json, derselbe Stand wie das Programm); hier
+wird daraus der Auszug gebaut.
+
+Was nicht passt, wird nicht geraten, sondern gemeldet (`warnings`):
+ein Gegenstand, den wowsims nicht kennt, fehlt im Sim; eine
+Verzauberung, die wowsims nicht kennt, fehlt am Gegenstand.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from google.protobuf import json_format
+
+from core.sim import catalog
+from core.sim.pb import api_pb2, common_pb2
+
+
+# Platzname des Spiels -> ItemSlot von wowsims (proto/common.proto)
+SLOTS = {
+    "HeadSlot": 0, "NeckSlot": 1, "ShoulderSlot": 2, "BackSlot": 3, "ChestSlot": 4, "WristSlot": 5,
+    "HandsSlot": 6, "WaistSlot": 7, "LegsSlot": 8, "FeetSlot": 9, "Finger0Slot": 10, "Finger1Slot": 11,
+    "Trinket0Slot": 12, "Trinket1Slot": 13, "MainHandSlot": 14, "SecondaryHandSlot": 15, "RangedSlot": 16,
+}
+
+# raceFile des Clients -> Race von wowsims
+RACES = {
+    "Human": "RaceHuman", "Dwarf": "RaceDwarf", "NightElf": "RaceNightElf", "Gnome": "RaceGnome",
+    "Orc": "RaceOrc", "Scourge": "RaceUndead", "Undead": "RaceUndead", "Tauren": "RaceTauren",
+    "Troll": "RaceTroll", "BloodElf": "RaceBloodElf",
+}
+
+# Berufsschlüssel des Addons -> Profession von wowsims (nur die, die wowsims kennt)
+PROFESSIONS = {
+    "alchemy": "Alchemy", "blacksmithing": "Blacksmithing", "enchanting": "Enchanting",
+    "engineering": "Engineering", "herbalism": "Herbalism", "inscription": "Inscription",
+    "leatherworking": "Leatherworking", "mining": "Mining", "skinning": "Skinning", "tailoring": "Tailoring",
+}
+
+# Gegenstände, die die Weboberfläche für Buffs/Debuffs mitschickt
+# (ui/sim/proto/buff_items.ts): Darkspear, Armor Shatter, Puncture Armor.
+BUFF_ITEMS = [12802, 12798, 13204, 13286, 9485]
+
+
+@dataclass
+class ItemDatabase:
+
+    items: dict = field(default_factory=dict)
+
+    enchants: dict = field(default_factory=dict)
+
+    random_suffixes: dict = field(default_factory=dict)
+
+    rand_prop_points: list = field(default_factory=list)
+
+    consumables: list = field(default_factory=list)
+
+    spell_effects: list = field(default_factory=list)
+
+    @classmethod
+    def from_json(cls, main: dict, leftover: dict | None = None) -> "ItemDatabase":
+        db = cls()
+        for source in (main, leftover or {}):
+            for it in source.get("items", []) or []:
+                db.items.setdefault(int(it["id"]), it)
+            for en in source.get("enchants", []) or []:
+                db.enchants.setdefault(int(en["effectId"]), en)
+            for rs in source.get("randomSuffixes", []) or []:
+                db.random_suffixes.setdefault(int(rs["id"]), rs)
+            db.rand_prop_points += source.get("itemEffectRandPropPoints", []) or []
+            db.consumables += source.get("consumables", []) or []
+            db.spell_effects += source.get("spellEffects", []) or []
+        return db
+
+
+@dataclass
+class Built:
+
+    request: object = None              # api_pb2.StatWeightsRequest
+
+    template: catalog.Template | None = None
+
+    talents: catalog.TalentResult | None = None
+
+    warnings: list = field(default_factory=list)
+
+    error: str = ""
+
+    race_fallback: bool = False
+
+
+def parse_item_string(text: str) -> tuple[int, int, int] | None:
+    """"item:19019:1900:..." -> (id, enchant, suffix). Feld 8 ist das Zufallssuffix."""
+
+    parts = (text or "").split(":")
+    if len(parts) < 2 or parts[0] != "item":
+        return None
+
+    def num(i):
+        try:
+            return int(parts[i]) if i < len(parts) and parts[i] != "" else 0
+        except ValueError:
+            return 0
+
+    item_id = num(1)
+    if item_id <= 0:
+        return None
+    return item_id, num(2), num(7)
+
+
+def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, seed: int = 101) -> Built:
+    out = Built(template=template)
+
+    cls = template.cls
+    tal = catalog.talent_string(cls, req.talents or {})
+    out.talents = tal
+    if tal.unknown:
+        out.warnings.append(f"{len(tal.unknown)} Talent(e) kennt wowsims nicht - ohne sie gerechnet.")
+    if tal.capped:
+        out.warnings.append(f"{len(tal.capped)} Talent(e) über dem Höchstrang - auf den Höchstrang gesetzt.")
+
+    sw = api_pb2.StatWeightsRequest()
+    json_format.ParseDict(template.request, sw, ignore_unknown_fields=True)
+    player = sw.player
+
+    # Volk
+    race = RACES.get(req.race)
+    if race:
+        player.race = common_pb2.Race.Value(race)
+    else:
+        out.race_fallback = True
+        out.warnings.append(f"Volk „{req.race or 'unbekannt'}“ kennt wowsims nicht - mit dem Volk der Vorlage gerechnet.")
+
+    player.talents_string = tal.string
+
+    # Berufe: die zwei höchsten, die wowsims kennt
+    player.profession1 = 0
+    player.profession2 = 0
+    player.prof1_rank = 0
+    player.prof2_rank = 0
+    profs = sorted(((PROFESSIONS[k], v.get("rank") or 0) for k, v in (req.professions or {}).items() if k in PROFESSIONS),
+                   key=lambda x: -x[1])[:2]
+    for i, (name, rank) in enumerate(profs):
+        value = common_pb2.Profession.Value(name)
+        if i == 0:
+            player.profession1, player.prof1_rank = value, int(rank)
+        else:
+            player.profession2, player.prof2_rank = value, int(rank)
+
+    # Ausrüstung und Auszug der Datenbank
+    player.ClearField("equipment")
+    player.ClearField("database")
+    items = [common_pb2.ItemSpec() for _ in range(17)]
+    used_items, used_enchants = [], []
+    for slot, text in sorted(req.gear.items()):
+        index = SLOTS.get(slot)
+        if index is None:
+            continue
+        parsed = parse_item_string(text)
+        if not parsed:
+            out.warnings.append(f"{slot}: Gegenstand nicht lesbar.")
+            continue
+        item_id, enchant, suffix = parsed
+        if item_id not in db.items:
+            out.warnings.append(f"{slot}: Gegenstand {item_id} kennt wowsims nicht - ohne ihn gerechnet.")
+            continue
+        spec = items[index]
+        spec.id = item_id
+        used_items.append(item_id)
+        if enchant:
+            if enchant in db.enchants:
+                spec.enchant = enchant
+                used_enchants.append(enchant)
+            else:
+                out.warnings.append(f"{slot}: Verzauberung {enchant} kennt wowsims nicht - ohne sie gerechnet.")
+        if suffix:
+            found = suffix if suffix in db.random_suffixes else (-suffix if -suffix in db.random_suffixes else 0)
+            if found:
+                spec.random_suffix = found
+            else:
+                out.warnings.append(f"{slot}: Zufallswerte {suffix} kennt wowsims nicht - ohne sie gerechnet.")
+    player.equipment.items.extend(items)
+
+    sdb = player.database
+    for item_id in dict.fromkeys(used_items + [i for i in BUFF_ITEMS if i in db.items]):
+        json_format.ParseDict(db.items[item_id], sdb.items.add(), ignore_unknown_fields=True)
+    for effect in dict.fromkeys(used_enchants):
+        json_format.ParseDict(db.enchants[effect], sdb.enchants.add(), ignore_unknown_fields=True)
+    for rs in db.random_suffixes.values():
+        json_format.ParseDict(rs, sdb.random_suffixes.add(), ignore_unknown_fields=True)
+    for rp in db.rand_prop_points:
+        json_format.ParseDict(rp, sdb.item_effect_rand_prop_points.add(), ignore_unknown_fields=True)
+    # Ohne Verbrauchsgüter bricht der Sim ab ("consumable 0 states no on-use row").
+    for co in db.consumables:
+        json_format.ParseDict(co, sdb.consumables.add(), ignore_unknown_fields=True)
+    for se in db.spell_effects:
+        json_format.ParseDict(se, sdb.spell_effects.add(), ignore_unknown_fields=True)
+
+    # Heiler-Vorlagen tragen einen ganzen Schlachtzug: der Spieler steht darin vorn.
+    if sw.HasField("raid") and sw.raid.parties and sw.raid.parties[0].players:
+        sw.raid.parties[0].players[0].CopyFrom(player)
+
+    sw.sim_options.iterations = int(iterations)
+    sw.sim_options.random_seed = int(seed)
+    out.request = sw
+    return out

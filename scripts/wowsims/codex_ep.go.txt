@@ -1,0 +1,189 @@
+package core
+
+// Codex: eigene Statgewichte je Testsuite. Nur in dieser lokalen Kopie, nie zurueckgespielt.
+// Aktiv nur mit CODEX_EP_OUT; liest CODEX_EP_STATS (JSON: Spec -> {stats, pseudo, ref}).
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/wowsims/forever/sim/core/proto"
+	googleProto "google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+type codexStatList struct {
+	Stats  []string `json:"stats"`
+	Pseudo []string `json:"pseudo"`
+	Ref    string   `json:"ref"`
+}
+
+func codexEnabled() bool { return os.Getenv("CODEX_EP_OUT") != "" || codexTpl() != "" }
+
+func codexTpl() string { return os.Getenv("CODEX_TPL_OUT") }
+
+// Vorlage fuer die Companion: die Anfrage ohne Ausruestung und ohne Iterationen.
+func codexWriteTpl(name string, req *proto.StatWeightsRequest, meta map[string]any) {
+	r := googleProto.Clone(req).(*proto.StatWeightsRequest)
+	meta["talents"] = r.Player.TalentsString
+	meta["race"] = r.Player.Race.String()
+	meta["gear"] = r.Player.Equipment
+	r.SimOptions = nil
+	body, err := protojson.Marshal(r)
+	if err != nil {
+		panic(err)
+	}
+	m, _ := json.Marshal(meta)
+	os.WriteFile(filepath.Join(codexTpl(), name+".json"), []byte(`{"meta":`+string(m)+`,"request":`+string(body)+`}`), 0644)
+	fmt.Println("CODEX-TPL:", name)
+}
+
+func codexRun(suite string, configs []CharacterSuiteConfig) {
+	out := os.Getenv("CODEX_EP_OUT")
+	var lists map[string]codexStatList
+	raw, err := os.ReadFile(os.Getenv("CODEX_EP_STATS"))
+	if err != nil {
+		panic(err)
+	}
+	if err := json.Unmarshal(raw, &lists); err != nil {
+		panic(err)
+	}
+	iters, _ := strconv.Atoi(os.Getenv("CODEX_EP_ITERS"))
+	if iters <= 0 {
+		iters = 5000
+	}
+	for ci, config := range configs {
+		talents := append([]TalentsCombo{{Label: "Default", Talents: config.Talents}}, config.OtherTalentSets...)
+		for _, tc := range talents {
+			variants := []string{"raid", "solo"}
+			if codexTpl() != "" && config.IsTank {
+				variants = append(variants, "tank")
+			}
+			if os.Getenv("CODEX_TANK") != "" {
+				if !config.IsTank {
+					continue
+				}
+				variants = []string{"tank"}
+			}
+			for _, variant := range variants {
+				c := config
+				c.Talents = tc.Talents
+				if variant == "solo" {
+					c.RaidBuffs = &proto.RaidBuffs{}
+					c.PartyBuffs = &proto.PartyBuffs{}
+					c.IndividualBuffs = &proto.IndividualBuffs{}
+					c.Debuffs = &proto.Debuffs{}
+					c.Consumables = &proto.ConsumesSpec{}
+					enc := googleProto.Clone(Ternary(c.Encounter.Encounter != nil, c.Encounter.Encounter, MakeSingleTargetEncounter(0))).(*proto.Encounter)
+					enc.Duration = 60
+					enc.DurationVariation = 10
+					for i, tg := range enc.Targets {
+						tg = googleProto.Clone(tg).(*proto.Target)
+						tg.Level = 60
+						enc.Targets[i] = tg
+					}
+					c.Encounter.Encounter = enc
+				}
+				if variant == "tank" {
+					// Heilmodell aus ui/specs/paladin/protection/defaults.siml ("Every tank spec takes
+					// Protection Warrior's healing model").
+					c.HealingModel = &proto.HealingModel{Hps: 550, CadenceSeconds: 0.63, CadenceVariation: 1.45,
+						AbsorbFrac: 0.033, BurstWindow: 6, InspirationUptime: 0.53}
+				}
+				player, raid := c.defaultPlayerAndRaid()
+				spec := PlayerProtoToSpec(player)
+				list, ok := lists[spec.String()]
+				if !ok {
+					fmt.Println("CODEX: keine Statliste fuer", spec)
+					continue
+				}
+				req := &proto.StatWeightsRequest{
+					Player:     googleProto.Clone(player).(*proto.Player),
+					PartyBuffs: raid.Parties[0].Buffs,
+					RaidBuffs:  raid.Buffs,
+					Debuffs:    raid.Debuffs,
+					Encounter:  Ternary(c.Encounter.Encounter != nil, c.Encounter.Encounter, MakeSingleTargetEncounter(0)),
+					SimOptions: &proto.SimOptions{Iterations: int32(iters), RandomSeed: 101},
+					Tanks:      raid.Tanks,
+				}
+				for _, s := range list.Stats {
+					req.StatsToWeigh = append(req.StatsToWeigh, proto.Stat(proto.Stat_value[s]))
+				}
+				for _, s := range list.Pseudo {
+					req.PseudoStatsToWeigh = append(req.PseudoStatsToWeigh, proto.PseudoStat(proto.PseudoStat_value[s]))
+				}
+				req.EpReferenceStat = proto.Stat(proto.Stat_value[list.Ref])
+				req.HpsReferenceStat = req.EpReferenceStat
+				name := fmt.Sprintf("%s__%d__%s__%s__%s", suite, ci, config.Rotation.Label, tc.Label, variant)
+				if codexTpl() != "" {
+					codexWriteTpl(name, req, map[string]any{"suite": suite, "config": ci, "talentsLabel": tc.Label,
+						"variant": variant, "spec": spec.String(), "gearSet": config.GearSet.Label,
+						"rotation": config.Rotation.Label, "isTank": config.IsTank})
+					continue
+				}
+				start := time.Now()
+				res := StatWeights(req)
+				meta := map[string]any{
+					"suite": suite, "config": ci, "talentsLabel": tc.Label, "talents": tc.Talents,
+					"variant": variant, "spec": spec.String(), "iterations": iters,
+					"gearSet": config.GearSet.Label, "rotation": config.Rotation.Label,
+					"race": config.Race.String(), "encounter": req.Encounter.Duration, "targetLevel": req.Encounter.Targets[0].Level, "stats": list.Stats, "pseudo": list.Pseudo, "ref": list.Ref,
+					"seconds": time.Since(start).Seconds(),
+				}
+				body, _ := protojson.Marshal(res)
+				m, _ := json.Marshal(meta)
+				os.WriteFile(filepath.Join(out, name+".json"), []byte(`{"meta":`+string(m)+`,"result":`+string(body)+`}`), 0644)
+				fmt.Printf("CODEX: %s fertig in %.0f s\n", name, time.Since(start).Seconds())
+			}
+		}
+	}
+}
+
+func codexSuiteName() string { return os.Getenv("CODEX_SUITE") }
+
+// Heiler: ein fertiger Raid-Request (Heilmodell, Ziel-Dummies) als Grundlage.
+func CodexRaidRequest(suite, label string, rsr *proto.RaidSimRequest) {
+	if !codexEnabled() {
+		return
+	}
+	var lists map[string]codexStatList
+	raw, _ := os.ReadFile(os.Getenv("CODEX_EP_STATS"))
+	json.Unmarshal(raw, &lists)
+	iters, _ := strconv.Atoi(os.Getenv("CODEX_EP_ITERS"))
+	if iters <= 0 {
+		iters = 5000
+	}
+	player := googleProto.Clone(rsr.Raid.Parties[0].Players[0]).(*proto.Player)
+	spec := PlayerProtoToSpec(player)
+	list := lists[spec.String()]
+	req := &proto.StatWeightsRequest{
+		Player: player, PartyBuffs: rsr.Raid.Parties[0].Buffs, RaidBuffs: rsr.Raid.Buffs, Debuffs: rsr.Raid.Debuffs,
+		Encounter: rsr.Encounter, SimOptions: &proto.SimOptions{Iterations: int32(iters), RandomSeed: 101},
+		Tanks: rsr.Raid.Tanks, Raid: googleProto.Clone(rsr.Raid).(*proto.Raid),
+	}
+	for _, s := range list.Stats {
+		req.StatsToWeigh = append(req.StatsToWeigh, proto.Stat(proto.Stat_value[s]))
+	}
+	req.EpReferenceStat = proto.Stat(proto.Stat_value[list.Ref])
+	req.HpsReferenceStat = req.EpReferenceStat
+	name := fmt.Sprintf("%s__0__%s__Default__raid", suite, label)
+	if codexTpl() != "" {
+		codexWriteTpl(name, req, map[string]any{"suite": suite, "config": 0, "talentsLabel": "Default",
+			"variant": "raid", "spec": spec.String(), "rotation": label, "isTank": false, "healer": true})
+		return
+	}
+	start := time.Now()
+	res := StatWeights(req)
+	meta := map[string]any{"suite": suite, "talentsLabel": label, "talents": player.TalentsString, "variant": "raid",
+		"spec": spec.String(), "iterations": iters, "rotation": label, "race": player.Race.String(),
+		"encounter": rsr.Encounter.Duration, "stats": list.Stats, "pseudo": list.Pseudo, "ref": list.Ref,
+		"seconds": time.Since(start).Seconds()}
+	body, _ := protojson.Marshal(res)
+	m, _ := json.Marshal(meta)
+	os.WriteFile(filepath.Join(os.Getenv("CODEX_EP_OUT"), name+".json"), []byte(`{"meta":`+string(m)+`,"result":`+string(body)+`}`), 0644)
+	fmt.Printf("CODEX: %s fertig in %.0f s\n", name, time.Since(start).Seconds())
+}

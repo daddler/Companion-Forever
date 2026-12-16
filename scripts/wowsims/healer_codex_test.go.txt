@@ -1,0 +1,12 @@
+package healer
+
+import (
+	"testing"
+
+	"github.com/wowsims/forever/sim/core"
+)
+
+func TestCodexHealer(t *testing.T) {
+	core.CodexRaidRequest("TestCodexHealerPriest", "disc_testing", raidHealingRequest("disc_testing", DiscTalents))
+	core.CodexRaidRequest("TestCodexHealerPriest", "holy_testing", raidHealingRequest("holy_testing", HolyTalents))
+}
