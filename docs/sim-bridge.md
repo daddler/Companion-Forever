@@ -268,7 +268,13 @@ als „Wert“ in Einheiten des Bezugswerts und darunter, woher er kommt
 (je Wert die Menge, wie das Spiel sie nennt, und ihr Anteil; Wertungen
 wie Trefferchance nur mit Anteil, weil wowsims sie in Punkten zählt und
 das Spiel in Prozent) – „entspricht +11 Beweglichkeit“ las sich bei
-einer Waffe ohne Beweglichkeit wie ein Wert des Gegenstands. „Neuer Sim empfohlen“, sobald
+einer Waffe ohne Beweglichkeit wie ein Wert des Gegenstands. Getrennt
+nach „Dafür“ und „Dagegen“, dazu „Zählt nicht für deinen Schaden“ für
+Werte, die sich ändern, aber unter 0,05 wiegen (sonst bleibt +22
+Willenskraft aus dem Tooltip des Spiels unerklärt). Verglichen wird
+gegen das Angelegte mit seinem Namen aus dem Client; eine Verzauberung
+darauf zählt nicht mit (ihre Werte stehen nicht in `items`), und das
+steht dabei. „Neuer Sim empfohlen“, sobald
 drei Plätze andere Gegenstände tragen als in `gear` oder die Talente
 nicht mehr die gesimten sind (Abdruck der Talente je Anfrage in
 `SavedData.sim[...].prints`, höchstens 20).
