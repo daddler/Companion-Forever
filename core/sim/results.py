@@ -113,6 +113,34 @@ def summarize(result, request, template) -> dict:
     return out
 
 
+def summarize_bulk(result, keys: dict) -> dict:
+    """
+    BulkSimResult -> {"<Nummer>:<Suffix>": {"slot", "pct", "se"}}: Unterschied
+    zur Grundausrüstung in Prozent Schaden, mit dem gepaarten Fehler von
+    wowsims (gleiche Zufallszahlen für beide, daher eng). Absolute DPS
+    stehen bewusst nicht darin - sie hängen an Vorlage, Buffs und Dauer.
+    """
+
+    base = result.baseline.dps_metrics.avg if result.HasField("baseline") else 0.0
+    out = {}
+    if not base:
+        return out
+    for row in result.top_results:
+        hit = keys.get(row.candidate_index)
+        if not hit:
+            continue
+        key, slot = hit
+        pct = (row.dps_metrics.avg - base) / base * 100
+        se = row.paired_error_to_baseline / base * 100 if row.paired_error_to_baseline else None
+        entry = {"slot": slot, "pct": round(pct, 3)}
+        if se is not None:
+            entry["se"] = round(se, 3)
+        old = out.get(key)
+        if old is None or entry["pct"] > old["pct"]:
+            out[key] = entry
+    return out
+
+
 def gear_ids(gear: dict) -> dict:
     """{Platz: Gegenstandsnummer} der gesimten Ausrüstung - fürs Zählen im Addon."""
 
@@ -249,13 +277,15 @@ def _for_addon(rec: dict) -> dict:
     """Was das Addon braucht - ohne Vorlagen-Interna."""
 
     keep = ("fingerprint", "at", "title", "spec", "variant", "talents", "iterations", "ref",
-            "ep", "se", "split", "gear", "warnings", "raceFallback", "wowsims", "class")
+            "ep", "se", "split", "gear", "bulk", "warnings", "raceFallback", "wowsims", "class")
     out = {k: rec[k] for k in keep if k in rec}
     # Leere Hinweise und "nicht ersetzt" fehlen, statt als {} / false dazustehen.
     if not out.get("warnings"):
         out.pop("warnings", None)
     if not out.get("raceFallback"):
         out.pop("raceFallback", None)
+    if not out.get("bulk"):
+        out.pop("bulk", None)
     return out
 
 

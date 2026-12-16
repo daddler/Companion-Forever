@@ -211,3 +211,108 @@ def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, se
     sw.sim_options.random_seed = int(seed)
     out.request = sw
     return out
+
+
+# --------------------------------------------------
+# Phase 4: Bulk-Sim - Kandidaten gegen die Grundausrüstung
+# --------------------------------------------------
+
+BULK_MAX = 16          # mehr nimmt die Companion aus einer Anfrage nicht
+
+
+def candidate_key(item_id: int, suffix: int) -> str:
+    """Schlüssel eines Kandidaten im Rückweg: "<Nummer>:<Suffix wie im Link>"."""
+
+    return f"{int(item_id)}:{int(suffix or 0)}"
+
+
+def is_damage_template(template: catalog.Template) -> bool:
+    """Der Bulk-Sim von wowsims ordnet nach Schaden - für Tanks und Heiler sagt er nichts."""
+
+    ratios = list(template.ratios) + [0] * 6
+    return bool(ratios[0]) and not any(ratios[1:6]) and not template.tank
+
+
+@dataclass
+class BuiltBulk:
+
+    request: object = None              # api_pb2.BulkSimRequest
+
+    keys: dict = field(default_factory=dict)        # Kandidatennummer -> (Schlüssel, Platz)
+
+    warnings: list = field(default_factory=list)
+
+
+def build_bulk(built: Built, candidates: list, db: ItemDatabase) -> BuiltBulk:
+    """
+    Ein Bulk-Sim aus der gerechneten Statgewichts-Anfrage: dieselbe
+    Vorlage, derselbe Spieler, je Kandidat die Grundausrüstung mit genau
+    einem anderen Gegenstand (und bei einer Zweihandwaffe ohne Schildhand).
+    """
+
+    out = BuiltBulk()
+    sw = built.request
+    player = sw.player
+    if sw.HasField("raid") and sw.raid.parties and sw.raid.parties[0].players:
+        player = sw.raid.parties[0].players[0]
+
+    rs = api_pb2.RaidSimRequest()
+    if sw.HasField("raid") and sw.raid.parties:
+        rs.raid.CopyFrom(sw.raid)
+    else:
+        party = rs.raid.parties.add()
+        party.players.add().CopyFrom(player)
+        party.buffs.CopyFrom(sw.party_buffs)
+        rs.raid.buffs.CopyFrom(sw.raid_buffs)
+        rs.raid.debuffs.CopyFrom(sw.debuffs)
+        rs.raid.num_active_parties = 1
+    rs.encounter.CopyFrom(sw.encounter)
+    rs.sim_options.CopyFrom(sw.sim_options)
+
+    bulk = api_pb2.BulkSimRequest()
+    bulk.base_request.CopyFrom(rs)
+    me = bulk.base_request.raid.parties[0].players[0]
+    have = {it.id for it in me.database.items}
+    seen = set()
+    index = 0
+    for cand in candidates[:BULK_MAX]:
+        parsed = parse_item_string(cand.get("item", ""))
+        slot = SLOTS.get(cand.get("slot", ""))
+        if not parsed or slot is None:
+            out.warnings.append("Kandidat nicht lesbar - übersprungen.")
+            continue
+        item_id, enchant, suffix = parsed
+        key = candidate_key(item_id, suffix)
+        if (key, slot) in seen:
+            continue
+        seen.add((key, slot))
+        if item_id not in db.items:
+            out.warnings.append(f"Kandidat {item_id} kennt wowsims nicht - nicht gemessen.")
+            continue
+        spec = common_pb2.ItemSpec(id=item_id)
+        if suffix:
+            found = suffix if suffix in db.random_suffixes else (-suffix if -suffix in db.random_suffixes else 0)
+            if not found:
+                out.warnings.append(f"Kandidat {item_id}: Zufallswerte {suffix} kennt wowsims nicht - nicht gemessen.")
+                continue
+            spec.random_suffix = found
+        if enchant and enchant in db.enchants:
+            spec.enchant = enchant
+            if enchant not in {e.effect_id for e in me.database.enchants}:
+                json_format.ParseDict(db.enchants[enchant], me.database.enchants.add(), ignore_unknown_fields=True)
+        if item_id not in have:
+            json_format.ParseDict(db.items[item_id], me.database.items.add(), ignore_unknown_fields=True)
+            have.add(item_id)
+        index += 1
+        c = bulk.candidates.add()
+        c.index = index
+        c.gear.CopyFrom(player.equipment)
+        c.gear.items[slot].CopyFrom(spec)
+        clear = SLOTS.get(cand.get("clear") or "")
+        if clear is not None:
+            c.gear.items[clear].Clear()
+        out.keys[index] = (key, cand.get("slot", ""))
+    bulk.all_results = True
+    bulk.top_results = index
+    out.request = bulk
+    return out

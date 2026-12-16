@@ -200,10 +200,18 @@ class Server:
     def stat_weights(self, request, on_progress=None, cancelled=None, poll: float = 0.5):
         """Rechnet über die asynchrone Schnittstelle; gibt StatWeightsResult zurück."""
 
+        return self._run_async("/statWeightsAsync", "final_weight_result", request, on_progress, cancelled, poll)
+
+    def bulk_sim(self, request, on_progress=None, cancelled=None, poll: float = 0.5):
+        """Bulk-Sim (Phase 4): Kandidaten gegen die Grundausrüstung; gibt BulkSimResult zurück."""
+
+        return self._run_async("/bulkSimAsync", "final_bulk_sim_result", request, on_progress, cancelled, poll)
+
+    def _run_async(self, path, final, request, on_progress, cancelled, poll):
         from core.sim.pb import api_pb2
 
         request_id = uuid.uuid4().hex
-        started = self.post(f"/statWeightsAsync?requestId={request_id}", request, api_pb2.AsyncAPIResult())
+        started = self.post(f"{path}?requestId={request_id}", request, api_pb2.AsyncAPIResult())
         while True:
             time.sleep(poll)
             if cancelled and cancelled():
@@ -213,11 +221,14 @@ class Server:
                     pass
                 raise SimError("Abgebrochen.")
             progress = self.post("/asyncProgress", started, api_pb2.ProgressMetrics())
-            if progress.HasField("final_weight_result"):
-                result = progress.final_weight_result
+            if progress.HasField(final):
+                result = getattr(progress, final)
                 if result.HasField("error") and (result.error.message or "").strip():
                     first = result.error.message.strip().splitlines()[0]
                     raise SimError(f"wowsims meldet: {first}")
                 return result
-            if on_progress and progress.total_sims:
-                on_progress(progress.completed_sims, progress.total_sims)
+            if on_progress:
+                if progress.total_sims:
+                    on_progress(progress.completed_sims, progress.total_sims)
+                elif progress.total_iterations:
+                    on_progress(progress.completed_iterations, progress.total_iterations)

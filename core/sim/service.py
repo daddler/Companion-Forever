@@ -120,8 +120,36 @@ class SimRun:
             self._status(f"Rechne {template.title} mit {self.iterations} Durchläufen …")
             result = server.stat_weights(built.request, on_progress=self._progress, cancelled=self._cancel.is_set)
 
+            #
+            # Phase 4: Kandidaten des Addons im Bulk-Sim - mit Effekten und
+            # Setboni, die in keinem Gewicht stecken. Nur für Schaden: der
+            # Bulk-Sim von wowsims ordnet nach DPS. Scheitert er, bleiben die
+            # Gewichte gültig; das Ergebnis sagt, warum nichts gemessen ist.
+            #
+            bulk, bulk_note = None, ""
+            if self.request.candidates:
+                if not sim_build.is_damage_template(template):
+                    bulk_note = "Bulk-Sim nur für Schaden - für Tanks und Heiler ordnet wowsims nicht."
+                else:
+                    plan = sim_build.build_bulk(built, self.request.candidates, db)
+                    built.warnings.extend(plan.warnings)
+                    if plan.keys:
+                        self._status(f"Miss {len(plan.keys)} Gegenstände im Bulk-Sim …")
+                        try:
+                            answer = server.bulk_sim(plan.request, on_progress=self._progress,
+                                                     cancelled=self._cancel.is_set)
+                            bulk = results.summarize_bulk(answer, plan.keys)
+                        except wowsims.SimError as exc:
+                            if self._cancel.is_set():
+                                raise
+                            bulk_note = f"Bulk-Sim fehlgeschlagen: {exc}"
+
         summary = results.summarize(result, built.request, template)
         rec = results.record(self.request, built, summary, self.iterations)
+        if bulk is not None:
+            rec["bulk"] = bulk
+        if bulk_note:
+            rec["warnings"].append(bulk_note)
 
         store = results.load_store(self._store_path)
         store[self.request.key] = rec

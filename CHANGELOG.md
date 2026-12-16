@@ -21,6 +21,14 @@ derselben wowsims-Datenbank, mit der gerechnet wurde. WeintCodex 1.1.18.0
 vergleicht damit im Tooltip jeden Gegenstand mit deinem angelegten und sagt
 auch, wenn der Unterschied im Rauschen des Sims liegt.
 
+**Gegenstände mit Effekten wirklich gemessen.** Was WeintCodex dir aus
+Taschen und Auktionshaus vorschlägt – vor allem Schmuck und Waffen mit
+Effekt oder Setbonus, die kein Statgewicht bewerten kann –, misst die
+Companion beim Sim gleich mit: im Bulk-Sim von wowsims gegen deine
+Ausrüstung, mit denselben Zufallszahlen. Im Spiel steht dann „Im Sim
+gemessen: +1,1 % Schaden“. Nur für Schadensklassen; für Tanks und Heiler
+ordnet der Bulk-Sim nicht.
+
 ## 1.0.11
 
 **Logo statt Fragezeichen in der Addon-Liste.** Der Ordner „WeintCodex Töne“,

@@ -405,9 +405,11 @@ def test_gear_ids_are_numbers_from_item_strings():
 
 class FakeServer:
 
-    def __init__(self, fail: str = ""):
+    def __init__(self, fail: str = "", fail_bulk: str = ""):
         self.fail = fail
+        self.fail_bulk = fail_bulk
         self.stopped = False
+        self.bulk_request = None
 
     def __enter__(self):
         return self
@@ -431,6 +433,25 @@ class FakeServer:
         if on_progress:
             on_progress(1, 1)
         return fake_result(request)
+
+    def bulk_sim(self, request, on_progress=None, cancelled=None):
+        self.bulk_request = request
+        if self.fail_bulk:
+            raise wowsims.SimError(self.fail_bulk)
+        return fake_bulk(request)
+
+
+def fake_bulk(request) -> api_pb2.BulkSimResult:
+
+    result = api_pb2.BulkSimResult()
+    result.baseline.candidate_index = -1
+    result.baseline.dps_metrics.avg = 1000.0
+    for c in request.candidates:
+        row = result.top_results.add()
+        row.candidate_index = c.index
+        row.dps_metrics.avg = 1000.0 + 10 * c.index
+        row.paired_error_to_baseline = 0.5
+    return result
 
 
 def run_with(tmp_path, request, server):
@@ -469,6 +490,79 @@ def test_a_run_stores_the_result_and_writes_the_addon_file(tmp_path):
     assert table["classes"] == ["PALADIN"] and "1001" in table["items"]
     text = (tmp_path / "addon" / "data" / results.FILE_NAME).read_text(encoding="utf-8")
     assert '["items"]' in text and "Strength=12" in text
+
+
+CANDIDATES = [
+    {"item": "item:1001:0:0:0:0:0:0:0:60", "slot": "HeadSlot", "clear": ""},
+    {"item": "item:1002:0:0:0:0:0:0:0:60", "slot": "MainHandSlot", "clear": "SecondaryHandSlot"},
+    {"item": "item:7777:0:0:0:0:0:0:0:60", "slot": "HeadSlot", "clear": ""},
+]
+
+
+class BulkServer(FakeServer):
+
+    def get_json(self, path):
+        data = super().get_json(path)
+        if data:
+            data["items"].append({"id": 1002, "name": "Zweihänder", "type": 13, "handType": 4})
+        return data
+
+
+def test_bulk_measures_candidates_against_the_baseline(tmp_path):
+
+    template = catalog.template(RET)
+    server = BulkServer()
+
+    done = run_with(tmp_path, request_for(template, candidates=CANDIDATES), server)
+
+    assert done["err"] == ""
+    sent = server.bulk_request
+    assert [c.index for c in sent.candidates] == [1, 2]                  # 7777 kennt wowsims nicht
+    assert sent.candidates[0].gear.items[0].id == 1001
+    assert sent.candidates[1].gear.items[14].id == 1002
+    assert sent.candidates[1].gear.items[15].id == 0                      # Zweihand: Schildhand leer
+    assert sent.all_results and sent.top_results == 2
+
+    bulk = done["rec"]["bulk"]
+    assert bulk["1001:0"] == {"slot": "HeadSlot", "pct": 1.0, "se": 0.05}
+    assert bulk["1002:0"]["pct"] == 2.0
+    assert any("7777" in w for w in done["rec"]["warnings"])
+
+    text = (tmp_path / "addon" / "data" / results.FILE_NAME).read_text(encoding="utf-8")
+    assert '["bulk"]' in text and '["1001:0"]' in text
+
+
+def test_a_failing_bulk_keeps_the_weights(tmp_path):
+
+    template = catalog.template(RET)
+
+    done = run_with(tmp_path, request_for(template, candidates=CANDIDATES), BulkServer(fail_bulk="kaputt"))
+
+    assert done["err"] == "" and done["rec"]["ep"]
+    assert "bulk" not in done["rec"]
+    assert any("Bulk-Sim fehlgeschlagen" in w for w in done["rec"]["warnings"])
+
+
+def test_bulk_only_for_damage_templates(tmp_path):
+
+    tank = next(t for t in catalog.templates() if t.variant == "tank")
+    assert not sim_build.is_damage_template(tank)
+    assert sim_build.is_damage_template(catalog.template(RET))
+
+
+def test_candidates_are_read_from_the_request():
+
+    parsed = parse_requests(saved(candidates={
+        1: {"item": "item:5:0:0:0:0:0:0:0:60", "slot": "HeadSlot"},
+        2: {"item": "item:6", "slot": "MainHandSlot", "clear": "SecondaryHandSlot"},
+        3: {"slot": "HeadSlot"},                                             # ohne Gegenstand: weg
+    }))
+    req = parsed.get("Testa-Realm")
+
+    assert req.candidates == [
+        {"item": "item:5:0:0:0:0:0:0:0:60", "slot": "HeadSlot", "clear": ""},
+        {"item": "item:6", "slot": "MainHandSlot", "clear": "SecondaryHandSlot"},
+    ]
 
 
 def test_a_failing_sim_reports_and_stores_nothing(tmp_path):

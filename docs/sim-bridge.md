@@ -23,7 +23,8 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | 2 | Anfrage lesen, wowsims-Server laden/prüfen/starten, rechnen, Rückweg schreiben, Seite „Sim“ | Companion `core/sim/`, `gui/pages/sim.py` (1.0.12) | umgesetzt |
 | 3 | Gegenstandswerte aus der wowsims-Datenbank (`items`/`suffixes` im Rückweg) | Companion `core/sim/items.py` (1.0.12) | umgesetzt |
 | 3 | Vergleich im Tooltip (also auch in Taschen, Questbelohnungen, Links), Hinweis „neuer Sim empfohlen“ | Addon `modules/simresults.lua` (1.1.18.0) | umgesetzt – eigene Markierung an Taschenplätzen/Belohnungen **offen** |
-| 4 | Auktionshaus und optional Bulk-Sim | beide | **offen** |
+| 4 | Kandidaten in der Anfrage (Taschen, Auktionshaus), Reiter „Sim“ am Auktionshaus, gemessene Zeile im Tooltip | Addon `modules/simresults.lua`, `ui/auctionsell.lua` (1.1.18.0) | umgesetzt |
+| 4 | Bulk-Sim der Kandidaten gegen die gesimte Ausrüstung (`bulk` im Rückweg) | Companion `core/sim/build.py`, `core/sim/service.py` (1.0.12) | umgesetzt – nur Schaden |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
 Die Anfrage ist bewusst **keine** Nachricht der Warteschlange
@@ -64,6 +65,10 @@ WeintCodex_SavedData.sim = {
       talents = { [12345] = 3, ... },   -- C_Traits definitionID -> Rang; FEHLT = unbekannt
       professions = { tailoring = { rank = 300, max = 300 }, ... },  -- FEHLT = unbekannt
       fingerprint = "1a2b3c4d",   -- Prüfsumme über gear + talents
+      candidates = {              -- Phase 4, FEHLT = nichts zu messen; nicht im fingerprint
+        { item = "item:11815:0:0:0:0:0:0", slot = "Trinket0Slot" },
+        { item = "item:19019", slot = "MainHandSlot", clear = "SecondaryHandSlot" },
+      },
     },
   },
 }
@@ -159,6 +164,9 @@ WeintCodex_CompanionSim = {
       ["split"] = {                 -- nur bei Tanks: Bedrohung und Überleben getrennt (Phase 3)
         ["off"] = { ... }, ["def"] = { ... }, ["offSe"] = { ... }, ["defSe"] = { ... },
       },
+      ["bulk"] = {                  -- Phase 4, fehlt ohne Messung: "<Nummer>:<Suffix>" -> Unterschied
+        ["11815:0"] = { ["slot"] = "Trinket0Slot", ["pct"] = -0.209, ["se"] = 0.079 },
+      },
     },
   },
   ["items"] = {                     -- Phase 3: Werte je Gegenstand, siehe unten
@@ -249,6 +257,43 @@ drei Plätze andere Gegenstände tragen als in `gear` oder die Talente
 nicht mehr die gesimten sind (Abdruck der Talente je Anfrage in
 `SavedData.sim[...].prints`, höchstens 20).
 
+### Bulk-Sim (Phase 4)
+
+Gewichte kennen keine Effekte (Procs, Benutzen) und keine Setboni. Für
+diese Lücke misst die Companion Gegenstände, die das Addon vorschlägt,
+mit dem Bulk-Sim von wowsims (`/bulkSimAsync`, `BulkSimRequest`):
+dieselbe Vorlage, derselbe Spieler, je Kandidat die gesimte Ausrüstung
+mit genau einem anderen Gegenstand (`clear`: dieser Platz wird geleert –
+Zweihand gegen Waffen- plus Schildhand).
+
+**Was das Addon vorschlägt** (`SR.Candidates`, beim Abmelden und bei
+jeder neuen Anfrage): aus Taschen und Auktionshaus (bekannter Preis) je
+Platz zuerst den besten Gegenstand mit Effekt oder Setbonus, dann je Platz
+den besten nach Gewichten, solange er nicht klar schlechter ist;
+höchstens 16 (`SR.BULK_MAX` = `BULK_MAX` in `core/sim/build.py`).
+Gegenstände mit Zufallswerten aus dem Auktionshaus fehlen: der Preis gilt
+je Nummer, welche Werte dort liegen, weiß niemand. **Nur für Schaden**:
+der Bulk-Sim ordnet nach DPS. Für Tanks (`split`) und Heiler (Bezug
+Heilung) schickt das Addon keine Kandidaten, und die Companion misst
+keine (`is_damage_template`), mit Hinweis am Ergebnis.
+
+**Was zurückkommt:** `bulk["<Nummer>:<Suffix>"] = { slot, pct, se }` –
+Unterschied zur gesimten Ausrüstung in **Prozent Schaden**, `se` aus
+`paired_error_to_baseline` von wowsims (Standardfehler des Unterschieds
+zweier Läufe mit denselben Zufallszahlen, daher eng: gemessen ±0,07 %
+bei 3 Kandidaten in 10 s, Dezember 2026). Absolute DPS bleiben draußen.
+Ein Kandidat, den wowsims nicht kennt, wird nicht gemessen und steht als
+Hinweis am Ergebnis. Scheitert der Bulk-Sim, bleiben die Gewichte gültig.
+
+**Was Codex daraus macht:** im Tooltip „Im Sim gemessen: +1,07 % Schaden
+(±0,07) – mit Effekten und Setboni“, innerhalb von zwei `se` „kein
+messbarer Unterschied“. Gemessen geht vor geschätzt, auch im Reiter
+„Sim“ am Auktionshaus (je Platz das beste Upgrade mit Preis, Klick sucht
+ihn im Auktionshaus). Ein Gegenstand mit Effekt, der in der Anfrage
+steht, aber noch nicht gemessen ist: „der nächste Sim in der Companion
+misst ihn mit“. Die Messung gilt für die gesimte Ausrüstung – nach
+Wechseln steht sie unter „veraltet“ wie die Gewichte.
+
 ### Wie die Companion rechnet (Phase 2)
 
 1. **wowsims laden** (`core/sim/wowsims.py`): Release `v1.0.74` von
@@ -284,7 +329,7 @@ nicht mehr die gesimten sind (Abdruck der Talente je Anfrage in
 6. **Merken und schreiben**: `sim_results.json`, danach
    `data/companion_sim.lua`.
 
-## Grenzen, die auch Phase 2/3 nicht aufheben
+## Grenzen, die auch Phase 2–4 nicht aufheben
 
 - **Wiederherstellung (Druide, Schamane):** wowsims hat dafür nur den
   Gearplaner, keinen Sim. Codex zeigt dort nichts an, statt zu raten.

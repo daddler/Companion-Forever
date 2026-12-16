@@ -590,6 +590,20 @@ class SimPage(Page):
             "beieinander, sagt der Sim nicht, welcher besser ist."
         )
 
+        bulk = record.get("bulk") or {}
+
+        if bulk:
+            clear = sum(1 for b in bulk.values()
+                        if isinstance(b.get("se"), (int, float)) and abs(b.get("pct", 0)) > 2 * b["se"])
+            foot.append(
+                f"Bulk-Sim: {len(bulk)} Gegenstände aus Taschen und Auktionshaus gemessen, "
+                f"{clear} davon mit messbarem Unterschied – mit Effekten und Setboni. "
+                "Das Ergebnis steht im Spiel im Tooltip."
+            )
+        elif req and req.candidates:
+            foot.append(f"Das Addon hat {len(req.candidates)} Gegenstände zum Messen vorgeschlagen – "
+                        "beim nächsten Sim misst die Companion sie mit.")
+
         for warning in record.get("warnings") or []:
             foot.append("Hinweis: " + warning)
 

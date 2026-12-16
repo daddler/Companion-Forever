@@ -55,6 +55,10 @@ class SimRequest:
 
     fingerprint: str = ""
 
+    # Phase 4: Gegenstände, die das Addon im Bulk-Sim gemessen haben will -
+    # [{"item": Itemstring, "slot": Platz, "clear": Platz oder ""}]
+    candidates: list = field(default_factory=list)
+
     @property
     def name(self) -> str:
         return self.key.split("-", 1)[0]
@@ -155,6 +159,10 @@ def parse_requests(saved) -> SimRequests:
                     if isinstance(v, dict) and _int(v.get("rank")) is not None:
                         req.professions[str(k)] = {"rank": _int(v.get("rank")), "max": _int(v.get("max"))}
             req.fingerprint = str(raw.get("fingerprint") or "")
+            for c in _list(raw.get("candidates")):
+                if isinstance(c, dict) and isinstance(c.get("item"), str) and isinstance(c.get("slot"), str):
+                    req.candidates.append({"item": c["item"], "slot": c["slot"],
+                                           "clear": c["clear"] if isinstance(c.get("clear"), str) else ""})
         out.characters.append(req)
 
     out.characters.sort(key=lambda c: (not c.has_request, c.key.lower()))
