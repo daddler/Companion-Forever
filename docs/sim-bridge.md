@@ -23,7 +23,7 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | 2 | Anfrage lesen, wowsims-Server laden/prüfen/starten, rechnen, Rückweg schreiben, Seite „Sim“ | Companion `core/sim/`, `gui/pages/sim.py` (1.0.12) | umgesetzt |
 | 3 | Gegenstandswerte aus der wowsims-Datenbank (`items`/`suffixes` im Rückweg) | Companion `core/sim/items.py` (1.0.12) | umgesetzt |
 | 3 | Vergleich im Tooltip (also auch in Taschen, Questbelohnungen, Links), Hinweis „neuer Sim empfohlen“ | Addon `modules/simresults.lua` (1.1.18.0) | umgesetzt – eigene Markierung an Taschenplätzen/Belohnungen **offen** |
-| 4 | Kandidaten in der Anfrage (Taschen, Auktionshaus), Reiter „Sim“ am Auktionshaus, gemessene Zeile im Tooltip | Addon `modules/simresults.lua`, `ui/auctionsell.lua` (1.1.18.0) | umgesetzt |
+| 4 | Kandidaten in der Anfrage (Taschen, Auktionshaus), Reiter „Ausrüstung“ am Auktionshaus, gemessene Zeile im Tooltip | Addon `modules/simresults.lua`, `ui/simauction.lua` (1.1.18.0) | umgesetzt |
 | 4 | Bulk-Sim der Kandidaten gegen die gesimte Ausrüstung (`bulk` im Rückweg) | Companion `core/sim/build.py`, `core/sim/service.py` (1.0.12) | umgesetzt – nur Schaden |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
@@ -252,7 +252,12 @@ Gewicht des Kandidaten gegen das Angelegte desselben Platzes (Ringe und
 Schmuck gegen den schwächeren, Zweihand gegen Waffen- plus Schildhand),
 Unsicherheit aus `se` über die Wertunterschiede. Unter zwei
 Standardfehlern: „kein messbarer Unterschied“. Tanks: Bedrohung und
-Überleben als zwei Zeilen aus `split`. „Neuer Sim empfohlen“, sobald
+Überleben als zwei Zeilen aus `split`. Die Zeile nennt den Unterschied
+als „Wert“ in Einheiten des Bezugswerts und darunter, woher er kommt
+(je Wert die Menge, wie das Spiel sie nennt, und ihr Anteil; Wertungen
+wie Trefferchance nur mit Anteil, weil wowsims sie in Punkten zählt und
+das Spiel in Prozent) – „entspricht +11 Beweglichkeit“ las sich bei
+einer Waffe ohne Beweglichkeit wie ein Wert des Gegenstands. „Neuer Sim empfohlen“, sobald
 drei Plätze andere Gegenstände tragen als in `gear` oder die Talente
 nicht mehr die gesimten sind (Abdruck der Talente je Anfrage in
 `SavedData.sim[...].prints`, höchstens 20).
@@ -288,8 +293,11 @@ Hinweis am Ergebnis. Scheitert der Bulk-Sim, bleiben die Gewichte gültig.
 **Was Codex daraus macht:** im Tooltip „Im Sim gemessen: +1,07 % Schaden
 (±0,07) – mit Effekten und Setboni“, innerhalb von zwei `se` „kein
 messbarer Unterschied“. Gemessen geht vor geschätzt, auch im Reiter
-„Sim“ am Auktionshaus (je Platz das beste Upgrade mit Preis, Klick sucht
-ihn im Auktionshaus). Ein Gegenstand mit Effekt, der in der Anfrage
+„Ausrüstung“ unten am Auktionshaus (`ui/simauction.lua`): der Charakter
+mit seinen Plätzen, je Platz die Angebote, die an genau diesem Platz
+besser sind, mit Höchstpreis je Platz (leer = kein Limit) und „nur
+aktuelle Preise“; Klick sucht im Reiter „Kaufen“. Gemessen zählt dort
+nur, wenn der Bulk-Sim es an diesem Platz gemessen hat. Ein Gegenstand mit Effekt, der in der Anfrage
 steht, aber noch nicht gemessen ist: „der nächste Sim in der Companion
 misst ihn mit“. Die Messung gilt für die gesimte Ausrüstung – nach
 Wechseln steht sie unter „veraltet“ wie die Gewichte.
