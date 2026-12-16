@@ -21,7 +21,8 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | 1 | Anfrage `WeintCodex_SavedData.sim`, Frage auf Stufe 60, Schalter, `/wc sim` | Addon `modules/simexport.lua` (1.1.18.0) | umgesetzt |
 | 1 | leerer Rückweg `data/companion_sim.lua` | Addon | ausgeliefert leer |
 | 2 | Anfrage lesen, wowsims-Server laden/prüfen/starten, rechnen, Rückweg schreiben, Seite „Sim“ | Companion `core/sim/`, `gui/pages/sim.py` (1.0.12) | umgesetzt |
-| 3 | Ergebnis im Tooltip, in Taschen und Questbelohnungen, Hinweis „neuer Sim empfohlen“ | Addon | **offen** |
+| 3 | Gegenstandswerte aus der wowsims-Datenbank (`items`/`suffixes` im Rückweg) | Companion `core/sim/items.py` (1.0.12) | umgesetzt |
+| 3 | Vergleich im Tooltip (also auch in Taschen, Questbelohnungen, Links), Hinweis „neuer Sim empfohlen“ | Addon `modules/simresults.lua` (1.1.18.0) | umgesetzt – eigene Markierung an Taschenplätzen/Belohnungen **offen** |
 | 4 | Auktionshaus und optional Bulk-Sim | beide | **offen** |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
@@ -153,8 +154,17 @@ WeintCodex_CompanionSim = {
       ["se"] = { ["Strength"] = 0.005, ["HitRating"] = 0.33, ... },
       ["warnings"] = { "…", ... },  -- fehlt, wenn leer
       ["raceFallback"] = true,      -- nur, wenn das Volk ersetzt wurde
+      ["class"] = "PALADIN",        -- Klassentoken des Spiels (Phase 3)
+      ["gear"] = { ["HeadSlot"] = 1001, ... },   -- gesimte Gegenstandsnummern je Platz (Phase 3)
+      ["split"] = {                 -- nur bei Tanks: Bedrohung und Überleben getrennt (Phase 3)
+        ["off"] = { ... }, ["def"] = { ... }, ["offSe"] = { ... }, ["defSe"] = { ... },
+      },
     },
   },
+  ["items"] = {                     -- Phase 3: Werte je Gegenstand, siehe unten
+    ["19019"] = "6|13|2|72.95||e|Strength=...",
+  },
+  ["suffixes"] = { ["-7"] = "Stamina=5000" },
 }
 ```
 
@@ -178,16 +188,66 @@ WeintCodex_CompanionSim = {
   Oberfläche von wowsims (`scaledEpValue`) und schreibt den Hinweis an
   jedes Tank-Ergebnis. **Entscheidung des Besitzers (16.12.2026): Rüstung
   bleibt der Bezug** – wie im Server, keine eigene Umrechnung auf Ausdauer.
-  Codex zeigt Tank-Gewichte in Phase 3 mit diesem Hinweis.
+  Codex zeigt Tank-Gewichte getrennt nach Bedrohung und Überleben (`split`).
 - **`se`** ist der Standardfehler (Standardabweichung / √Stichproben),
   über die Kennzahlen als unabhängig zusammengerechnet. Ein Unterschied
-  innerhalb von etwa zwei `se` ist **kein** Upgrade; Codex muss das so
-  zeigen (Phase 3).
+  innerhalb von etwa zwei `se` ist **kein** Upgrade; Codex zeigt das so
+  (`SR.SIGMA = 2`).
 - **Absolute Zahlen** (DPS eines Kampfes) stehen bewusst nicht darin:
   sie hängen an Vorlage, Buffs und Dauer und wären im Spiel nur eine
   Zahl, die nach mehr aussieht, als sie weiß.
 - **Veraltet** ist ein Ergebnis, sobald der `fingerprint` der aktuellen
   Anfrage (Ausrüstung + Talente + Berufe) ein anderer ist.
+
+### Gegenstandswerte (Phase 3)
+
+Damit Codex im Tooltip vergleichen kann, braucht es die Werte eines
+Gegenstands **in genau den Einheiten der Gewichte**. Der Client gibt sie
+auf Forever nicht verlässlich heraus (`GetItemStats`-Schlüssel nie
+gelesen), raten ist verboten. Die Companion liefert sie deshalb aus
+derselben Datenbank, mit der wowsims rechnet (`db.json` +
+`leftover_db.json` des Servers, `core/sim/items.py`), als eine
+Zeichenkette je Gegenstand:
+
+```
+"<Klassenmaske>|<Typ>|<Hand>|<Waffen-DPS>|<Zufallspunkte>|<Merkmale>|<Wert>=<Menge>,..."
+```
+
+- **Klassenmaske:** Bit `1 << Class` (wowsims: Krieger 1, Paladin 2,
+  Jäger 3, Schurke 4, Priester 5, Schamane 7, Magier 8, Hexenmeister 9,
+  Druide 11) für jede Klasse, die den Gegenstand tragen kann – Rüstungs-,
+  Waffen- und Distanzart, Zweihand, Klassenliste nach
+  `capabilities_auto_gen.ts` von wowsims.
+- **Typ** `ItemType` (1 Kopf … 11 Finger, 12 Schmuck, 13 Waffe,
+  14 Distanz), **Hand** `HandType` (1 Waffenhand, 2 Einhand,
+  3 Schildhand, 4 Zweihand).
+- **Waffen-DPS** ungerundet; zählt im Addon als `MainHandDps`,
+  `OffHandDps` oder `RangedDps`, je nach Platz.
+- **Zufallspunkte** (`randPropPoints`) nur bei Gegenständen mit
+  Zufallssuffix; der Wert eines Suffixes ist wie in wowsims
+  `round(Anteil × Punkte / 10000)` mit dem Anteil aus `suffixes`. Ein
+  unbekanntes Suffix heißt im Tooltip „Zufallswerte unbekannt“, nie 0.
+- **Merkmale:** `e` = Effekt (Proc, Benutzen), `s` = Teil eines Sets.
+  Beides steckt in keinem Gewicht; Codex sagt „nicht bewertet“.
+- **Werte** mit denselben Namen wie in `ep`.
+
+Gegenstände ohne Werte, ohne DPS und ohne Zufallssuffix fehlen. Die
+Companion legt die Tabelle für alle Klassen mit Ergebnis als
+`sim_items.json` neben `sim_results.json` ab und schreibt ins Addon nur
+die Gegenstände, deren Maske eine Klasse mit Ergebnis trifft – bei einem
+Krieger ~520 KB Text, im Spiel etwa 2 MB Speicher, gelesen beim Laden in
+unter 20 ms (gemessen mit `lua5.1`, nicht im Spiel). Ein Gegenstand, den
+wowsims nicht kennt, bekommt **keine** Zeile im Tooltip.
+
+**Was Codex daraus macht** (`modules/simresults.lua`): Summe Wert ×
+Gewicht des Kandidaten gegen das Angelegte desselben Platzes (Ringe und
+Schmuck gegen den schwächeren, Zweihand gegen Waffen- plus Schildhand),
+Unsicherheit aus `se` über die Wertunterschiede. Unter zwei
+Standardfehlern: „kein messbarer Unterschied“. Tanks: Bedrohung und
+Überleben als zwei Zeilen aus `split`. „Neuer Sim empfohlen“, sobald
+drei Plätze andere Gegenstände tragen als in `gear` oder die Talente
+nicht mehr die gesimten sind (Abdruck der Talente je Anfrage in
+`SavedData.sim[...].prints`, höchstens 20).
 
 ### Wie die Companion rechnet (Phase 2)
 

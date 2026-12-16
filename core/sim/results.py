@@ -53,6 +53,12 @@ def _stat_name(enum, index: int, prefix: str) -> str | None:
     return name[len(prefix):] if name.startswith(prefix) else name
 
 
+# Kennzahlen, die bei Tanks "Überleben" sind; der Rest ist Schaden,
+# Heilung oder Bedrohung. Getrennt, weil Codex beides einzeln zeigt
+# (Entscheidung des Besitzers, Dezember 2026: Rüstung bleibt Bezug).
+DEFENSIVE = {"dtps", "tmi", "p_death"}
+
+
 def summarize(result, request, template) -> dict:
     """StatWeightsResult + Anfrage -> ep/se je Wert (nur die gewichteten)."""
 
@@ -60,6 +66,8 @@ def summarize(result, request, template) -> dict:
 
     ratios = list(template.ratios) + [0] * 6
     ep, se = {}, {}
+    part_ep = {"off": {}, "def": {}}
+    part_se = {"off": {}, "def": {}}
 
     def collect(indices, getter, counts, enum, prefix):
         for index in indices:
@@ -67,27 +75,55 @@ def summarize(result, request, template) -> dict:
             if not name:
                 continue
             total, var = 0.0, 0.0
+            parts = {"off": [0.0, 0.0], "def": [0.0, 0.0]}
             n = counts[index] if index < len(counts) else 0
             for m, metric in enumerate(METRICS):
                 ratio = ratios[m]
                 if not ratio or not result.HasField(metric):
                     continue
+                part = parts["def" if metric in DEFENSIVE else "off"]
                 values = getattr(result, metric)
                 vals, devs = getter(values.ep_values), getter(values.ep_values_stdev)
                 if index < len(vals):
                     total += ratio * vals[index]
+                    part[0] += ratio * vals[index]
                 if n and index < len(devs):
-                    var += (ratio * devs[index] / math.sqrt(n)) ** 2
+                    v = (ratio * devs[index] / math.sqrt(n)) ** 2
+                    var += v
+                    part[1] += v
             ep[name] = round(total, 4)
             se[name] = round(math.sqrt(var), 4) if n else None
+            for key, (value, variance) in parts.items():
+                part_ep[key][name] = round(value, 4)
+                if n:
+                    part_se[key][name] = round(math.sqrt(variance), 4)
 
     collect(request.stats_to_weigh, lambda u: u.stats, result.sample_counts.stats,
             common_pb2.Stat, "Stat")
     collect(request.pseudo_stats_to_weigh, lambda u: u.pseudo_stats, result.sample_counts.pseudo_stats,
             common_pb2.PseudoStat, "PseudoStat")
 
-    return {"ep": ep, "se": {k: v for k, v in se.items() if v is not None},
-            "ref": _stat_name(common_pb2.Stat, request.ep_reference_stat, "Stat") or ""}
+    out = {"ep": ep, "se": {k: v for k, v in se.items() if v is not None},
+           "ref": _stat_name(common_pb2.Stat, request.ep_reference_stat, "Stat") or ""}
+    has_def = any(ratios[m] for m, metric in enumerate(METRICS) if metric in DEFENSIVE)
+    has_off = any(ratios[m] for m, metric in enumerate(METRICS) if metric not in DEFENSIVE)
+    if has_def and has_off:
+        out["split"] = {"off": part_ep["off"], "def": part_ep["def"],
+                        "offSe": part_se["off"], "defSe": part_se["def"]}
+    return out
+
+
+def gear_ids(gear: dict) -> dict:
+    """{Platz: Gegenstandsnummer} der gesimten Ausrüstung - fürs Zählen im Addon."""
+
+    from core.sim.build import parse_item_string
+
+    out = {}
+    for slot, text in (gear or {}).items():
+        parsed = parse_item_string(text)
+        if parsed and parsed[0]:
+            out[slot] = parsed[0]
+    return out
 
 
 def record(req, built, summary: dict, iterations: int) -> dict:
@@ -123,6 +159,9 @@ def record(req, built, summary: dict, iterations: int) -> dict:
         "ep": summary["ep"],
         "se": summary["se"],
         "warnings": warnings,
+        "split": summary.get("split"),
+        "class": (req.class_token or "").upper(),
+        "gear": gear_ids(req.gear),
         "raceFallback": bool(built.race_fallback),
         "wowsims": WOWSIMS_VERSION,
         "source": catalog.source(),
@@ -158,7 +197,26 @@ def save_store(results: dict, path: Path | None = None) -> None:
 # Datei für das Addon
 # --------------------------------------------------
 
-def render(results: dict, written_at: int | None = None) -> str:
+def class_of(rec: dict) -> str:
+    """Klassenkürzel eines Ergebnisses; ältere Ergebnisse (1.0.12) nur über die Spezialisierung."""
+
+    from core.sim import catalog
+
+    token = str(rec.get("class") or "").upper()
+    if token:
+        return token
+    files = {v: k for k, v in catalog.CLASS_FILES.items()}
+    return files.get(catalog.SPEC_CLASS.get(str(rec.get("spec") or ""), ""), "")
+
+
+def render(results: dict, written_at: int | None = None, items: dict | None = None) -> str:
+    """
+    Der ganze Rückweg. `items` ist die Gegenstandstabelle aus
+    core/sim/items.py; mitgeschrieben werden nur Gegenstände, die eine
+    Klasse mit Ergebnis tragen kann.
+    """
+
+    from core.sim.items import CLASS_IDS
     from core.sim.wowsims import WOWSIMS_VERSION
 
     body = {
@@ -168,6 +226,22 @@ def render(results: dict, written_at: int | None = None) -> str:
         "writtenAt": int(written_at if written_at is not None else time.time()),
         "results": {k: _for_addon(v) for k, v in sorted(results.items())},
     }
+    mask = 0
+    for rec in results.values():
+        class_id = CLASS_IDS.get(class_of(rec))
+        if class_id:
+            mask |= 1 << class_id
+    table = items or {}
+    if mask and table.get("items"):
+        chosen = {}
+        for key, text in table["items"].items():
+            head = str(text).split("|", 1)[0]
+            if head.isdigit() and int(head) & mask:
+                chosen[str(key)] = text
+        if chosen:
+            body["items"] = dict(sorted(chosen.items(), key=lambda kv: int(kv[0])))
+            body["suffixes"] = {str(k): v for k, v in sorted((table.get("suffixes") or {}).items(),
+                                                              key=lambda kv: int(kv[0]))}
     return HEADER + "\nWeintCodex_CompanionSim = " + to_lua(body) + "\n"
 
 
@@ -175,7 +249,7 @@ def _for_addon(rec: dict) -> dict:
     """Was das Addon braucht - ohne Vorlagen-Interna."""
 
     keep = ("fingerprint", "at", "title", "spec", "variant", "talents", "iterations", "ref",
-            "ep", "se", "warnings", "raceFallback", "wowsims")
+            "ep", "se", "split", "gear", "warnings", "raceFallback", "wowsims", "class")
     out = {k: rec[k] for k in keep if k in rec}
     # Leere Hinweise und "nicht ersetzt" fehlen, statt als {} / false dazustehen.
     if not out.get("warnings"):
@@ -189,7 +263,7 @@ def _without_time(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if '["writtenAt"]' not in line)
 
 
-def write_addon_file(addon_path, results: dict) -> bool:
+def write_addon_file(addon_path, results: dict, items: dict | None = None) -> bool:
     """
     Schreibt data/companion_sim.lua, wenn sich der Inhalt geändert hat.
     True, wenn danach der aktuelle Stand dort liegt.
@@ -200,7 +274,11 @@ def write_addon_file(addon_path, results: dict) -> bool:
     target = Path(addon_path) / "data" / FILE_NAME
     if not target.parent.is_dir():
         return False
-    content = render(results)
+    if items is None:
+        from core.sim import items as sim_items
+
+        items = sim_items.load()
+    content = render(results, items=items)
     try:
         current = target.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):

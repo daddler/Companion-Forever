@@ -16,6 +16,7 @@ import threading
 
 from core.sim import build as sim_build
 from core.sim import catalog, results, wowsims
+from core.sim import items as sim_items
 
 
 log = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ class SimRun:
 
     def __init__(self, request, template_id: str | None, solo: bool, iterations: int, addon_path,
                  status=None, progress=None, finished=None, server_factory=None, store_path=None,
-                 installer=None):
+                 installer=None, items_path=None):
         self.request = request
         self.template_id = template_id
         self.solo = solo
@@ -54,6 +55,13 @@ class SimRun:
         self._finished = finished or (lambda rec, error: None)
         self._server_factory = server_factory or (lambda: wowsims.Server())
         self._store_path = store_path
+        # Neben den Ergebnissen, damit eine Prüfung mit eigenem Speicherort
+        # nie in den echten Datenordner schreibt.
+        if items_path is None and store_path is not None:
+            from pathlib import Path
+
+            items_path = Path(store_path).with_name("sim_items.json")
+        self._items_path = items_path
         self._installer = installer or wowsims.install
         self._cancel = threading.Event()
 
@@ -118,7 +126,18 @@ class SimRun:
         store = results.load_store(self._store_path)
         store[self.request.key] = rec
         results.save_store(store, self._store_path)
-        if not results.write_addon_file(self.addon_path, store):
+
+        #
+        # Phase 3: die Werte aller Gegenstände, die eine Klasse mit
+        # Ergebnis tragen kann - aus derselben Datenbank, mit der gerechnet
+        # wurde. Ohne sie kann Codex im Tooltip nichts vergleichen.
+        #
+        classes = {results.class_of(r) for r in store.values()} - {""}
+        table = sim_items.build_table(main, leftover, classes)
+        table["wowsims"] = wowsims.WOWSIMS_VERSION
+        sim_items.save(table, self._items_path)
+
+        if not results.write_addon_file(self.addon_path, store, items=table):
             rec.setdefault("warnings", []).append("Datei für das Addon nicht geschrieben (Addon-Ordner nicht gefunden).")
         return rec
 

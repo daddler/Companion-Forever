@@ -15,6 +15,12 @@ lädt die Companion beim ersten Sim einmal herunter und prüft die Datei gegen
 eine fest hinterlegte Prüfsumme. Für Wiederherstellung (Druide, Schamane) hat
 wowsims keinen Sim – die Seite sagt das, statt etwas zu erfinden.
 
+**Sim-Ergebnis im Tooltip.** Mit dem Ergebnis schreibt die Companion die
+Werte aller Gegenstände ins Addon, die deine Klasse tragen kann – aus
+derselben wowsims-Datenbank, mit der gerechnet wurde. WeintCodex 1.1.18.0
+vergleicht damit im Tooltip jeden Gegenstand mit deinem angelegten und sagt
+auch, wenn der Unterschied im Rauschen des Sims liegt.
+
 ## 1.0.11
 
 **Logo statt Fragezeichen in der Addon-Liste.** Der Ordner „WeintCodex Töne“,

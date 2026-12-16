@@ -16,6 +16,7 @@ pytest.importorskip("google.protobuf")
 
 from core.sim import build as sim_build  # noqa: E402
 from core.sim import catalog, results, service, wowsims  # noqa: E402
+from core.sim import items as sim_items  # noqa: E402
 from core.sim.pb import api_pb2, common_pb2  # noqa: E402
 from core.sim.requests import SimRequest, merge, parse_requests  # noqa: E402
 
@@ -270,7 +271,7 @@ def test_addon_file_is_written_once_and_only_into_an_addon(tmp_path):
     rec = {"fingerprint": "f1", "at": 5, "ep": {"Strength": 2.5}, "se": {"Strength": 0.01},
            "ref": "AttackPower", "request": "intern"}
 
-    assert results.write_addon_file(tmp_path, {"Testa-Realm": rec})
+    assert results.write_addon_file(tmp_path, {"Testa-Realm": rec}, items={})
 
     text = (tmp_path / "data" / results.FILE_NAME).read_text(encoding="utf-8")
 
@@ -280,11 +281,122 @@ def test_addon_file_is_written_once_and_only_into_an_addon(tmp_path):
 
     stamp = (tmp_path / "data" / results.FILE_NAME).stat().st_mtime_ns
 
-    assert results.write_addon_file(tmp_path, {"Testa-Realm": rec})
+    assert results.write_addon_file(tmp_path, {"Testa-Realm": rec}, items={})
     assert (tmp_path / "data" / results.FILE_NAME).stat().st_mtime_ns == stamp
 
     assert not results.write_addon_file(tmp_path / "fehlt", {"Testa-Realm": rec})
     assert not results.write_addon_file(None, {})
+
+
+# --------------------------------------------------
+# Phase 3: Gegenstandswerte fürs Addon
+# --------------------------------------------------
+
+def test_who_can_wear_what_follows_wowsims():
+
+    plate = {"type": 1, "armorType": 4}
+    assert sim_items.can_wear(plate, sim_items.CLASS_IDS["WARRIOR"])
+    assert not sim_items.can_wear(plate, sim_items.CLASS_IDS["HUNTER"])
+
+    two_hand_sword = {"type": 13, "weaponType": 9, "handType": 4}
+    assert sim_items.can_wear(two_hand_sword, sim_items.CLASS_IDS["PALADIN"])
+    assert not sim_items.can_wear(two_hand_sword, sim_items.CLASS_IDS["ROGUE"])
+    assert sim_items.can_wear({**two_hand_sword, "handType": 1}, sim_items.CLASS_IDS["ROGUE"])
+
+    wand = {"type": 14, "rangedWeaponType": 5}
+    assert sim_items.can_wear(wand, sim_items.CLASS_IDS["MAGE"])
+    assert not sim_items.can_wear(wand, sim_items.CLASS_IDS["WARRIOR"])
+
+    only_priests = {"type": 1, "armorType": 1, "classAllowlist": [5]}
+    assert not sim_items.can_wear(only_priests, sim_items.CLASS_IDS["MAGE"])
+    assert not sim_items.can_wear({"type": 0}, sim_items.CLASS_IDS["MAGE"])
+
+
+def test_item_table_encodes_values_suffixes_and_marks():
+
+    main = {
+        "items": [
+            {"id": 10, "type": 1, "armorType": 4, "setName": "Set",
+             "scalingOptions": {"0": {"stats": {"0": 12, "2": 8}}}},
+            {"id": 11, "type": 13, "weaponType": 9, "handType": 4, "itemEffects": [{"id": 1}],
+             "scalingOptions": {"0": {"unroundedDps": 55.25, "stats": {}}}},
+            {"id": 12, "type": 2, "randomSuffixOptions": [-7],
+             "scalingOptions": {"0": {"randPropPoints": 30, "stats": {}}}},
+            {"id": 13, "type": 1, "armorType": 1},            # nichts zu wiegen
+            {"id": 14, "type": 1, "armorType": 1, "scalingOptions": {"0": {"stats": {"3": 5}}}},
+        ],
+        "randomSuffixes": [{"id": -7, "stats": [0, 0, 5000]}, {"id": -8, "stats": [1]}],
+    }
+    leftover = {"items": [{"id": 10, "type": 1, "armorType": 1,
+                           "scalingOptions": {"0": {"stats": {"3": 99}}}}]}
+
+    table = sim_items.build_table(main, leftover, ["warrior"])
+    warrior = 1 << sim_items.CLASS_IDS["WARRIOR"]
+
+    assert table["classes"] == ["WARRIOR"]
+    assert table["items"][10] == f"{warrior}|1|0|||s|Strength=12,Stamina=8"   # erste Quelle gilt
+    assert table["items"][11] == f"{warrior}|13|4|55.25||e|"
+    assert table["items"][12] == f"{warrior}|2|0||30||"
+    assert 13 not in table["items"]                       # ohne Werte kein Eintrag
+    assert 14 in table["items"]                           # Stoff trägt auch der Krieger
+    assert table["suffixes"] == {-7: "Stamina=5000"}       # nur gebrauchte Suffixe
+
+    assert sim_items.build_table(main, None, ["mage"])["items"].keys() == {12, 14}   # Hals: jeder
+
+
+def test_tank_results_keep_threat_and_survival_apart():
+
+    tank = next(t for t in catalog.templates() if t.variant == "tank")
+    assert any(tank.ratios[i] for i, m in enumerate(results.METRICS) if m in results.DEFENSIVE)
+
+    from core.sim.pb import api_pb2 as pb
+
+    request = pb.StatWeightsRequest()
+    request.stats_to_weigh.append(common_pb2.StatStamina)
+    request.ep_reference_stat = common_pb2.StatArmor
+    result = pb.StatWeightsResult()
+    for metric in ("dps", "tps", "dtps", "tmi", "p_death"):
+        unit = getattr(result, metric, None)
+        if unit is None:
+            continue
+        values = [0.0] * (common_pb2.StatStamina + 1)
+        values[common_pb2.StatStamina] = 1.0
+        unit.ep_values.stats.extend(values)
+        unit.ep_values_stdev.stats.extend(values)
+    result.sample_counts.stats.extend([100] * (common_pb2.StatStamina + 1))
+
+    summary = results.summarize(result, request, tank)
+
+    assert set(summary["split"]) == {"off", "def", "offSe", "defSe"}
+
+    dps = catalog.template(RET)
+    assert "split" not in results.summarize(fake_result(request), request, dps)
+
+
+def test_addon_file_carries_only_items_a_simmed_class_can_wear():
+
+    paladin, mage = 1 << sim_items.CLASS_IDS["PALADIN"], 1 << sim_items.CLASS_IDS["MAGE"]
+    table = {
+        "items": {"5": f"{paladin}|1|0|||s|Strength=3", "6": f"{mage}|1|0|||s|Intellect=3"},
+        "suffixes": {"-7": "Stamina=5000"},
+    }
+    rec = {"fingerprint": "f1", "at": 5, "ep": {"Strength": 2.5}, "se": {}, "ref": "AttackPower",
+           "class": "PALADIN", "gear": {"HeadSlot": 5}, "split": None}
+
+    text = results.render({"Testa-Realm": rec}, written_at=1, items=table)
+
+    assert '["5"]' in text and '["6"]' not in text
+    assert '["-7"]' in text and '["HeadSlot"] = 5' in text
+    assert '["class"] = "PALADIN"' in text
+
+    # ohne Klasse kommt sie aus der Spezialisierung, sonst gibt es keine Tabelle
+    assert results.class_of({"spec": "Retribution"}) in ("PALADIN", "")
+    assert '["items"]' not in results.render({"X": {"ep": {}}}, written_at=1, items=table)
+
+
+def test_gear_ids_are_numbers_from_item_strings():
+
+    assert results.gear_ids({"HeadSlot": "item:1001:7:0:0:0:0:0:0:60", "Bad": "kaputt"}) == {"HeadSlot": 1001}
 
 
 # --------------------------------------------------
@@ -307,7 +419,8 @@ class FakeServer:
         if path.endswith("leftover_db.json"):
             return {}
         return {
-            "items": [{"id": 1001, "name": "Helm", "type": 1}],
+            "items": [{"id": 1001, "name": "Helm", "type": 1,
+                       "scalingOptions": {"0": {"stats": {"0": 12}}}}],
             "enchants": [{"effectId": 7, "name": "Glanz"}],
             "consumables": [{"id": 1, "name": "Trank"}],
         }
@@ -350,6 +463,12 @@ def test_a_run_stores_the_result_and_writes_the_addon_file(tmp_path):
     assert server.stopped
     assert "Testa-Realm" in results.load_store(tmp_path / "sim_results.json")
     assert (tmp_path / "addon" / "data" / results.FILE_NAME).exists()
+
+    # Phase 3: die Gegenstandstabelle liegt neben den Ergebnissen und geht mit ins Addon
+    table = sim_items.load(tmp_path / "sim_items.json")
+    assert table["classes"] == ["PALADIN"] and "1001" in table["items"]
+    text = (tmp_path / "addon" / "data" / results.FILE_NAME).read_text(encoding="utf-8")
+    assert '["items"]' in text and "Strength=12" in text
 
 
 def test_a_failing_sim_reports_and_stores_nothing(tmp_path):
