@@ -95,6 +95,20 @@ def record(req, built, summary: dict, iterations: int) -> dict:
     from core.sim.wowsims import WOWSIMS_VERSION
 
     t = built.template
+    warnings = list(built.warnings)
+    if t.variant == "tank":
+        #
+        # Gemessen Dezember 2026: der Server bezieht TMI/DTPS auf Rüstung
+        # (DTPSReferenceStat), die mitgelieferten Tank-Vorgaben von wowsims
+        # auf Ausdauer. Werte fürs Überleben sind deshalb deutlich höher
+        # als in diesen Vorgaben - das muss am Ergebnis stehen.
+        #
+        warnings.append(
+            "Tank: Überleben ist wie in wowsims auf Rüstung bezogen. Ausdauer, "
+            "Verteidigung und Ausweichen wiegen deshalb mehr als in den "
+            "Vorgaben von wowsims; Werte fürs Überleben untereinander "
+            "vergleichen, nicht mit Werten für Bedrohung."
+        )
     return {
         "fingerprint": req.fingerprint,
         "at": int(time.time()),
@@ -108,7 +122,7 @@ def record(req, built, summary: dict, iterations: int) -> dict:
         "ref": summary["ref"],
         "ep": summary["ep"],
         "se": summary["se"],
-        "warnings": list(built.warnings),
+        "warnings": warnings,
         "raceFallback": bool(built.race_fallback),
         "wowsims": WOWSIMS_VERSION,
         "source": catalog.source(),

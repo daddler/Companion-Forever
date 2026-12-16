@@ -169,6 +169,15 @@ WeintCodex_CompanionSim = {
   Schaden 1; Heiler HPS 1; Tanks TPS 1 + DTPS 1 – beim Schutzpaladin
   ist das der Vorgabewert von wowsims, **keine** eigene Annahme;
   Schutzkrieger TPS 0,6 + TMI 1,15; Bär wie in wowsims (`BearEpRatios`).
+  **Achtung bei Tanks (gemessen Dezember 2026):** der Server bezieht
+  DTPS/TMI/Todeswahrscheinlichkeit auf **Rüstung** (`DTPSReferenceStat`),
+  die mitgelieferten Tank-Vorgaben von wowsims rechnen TMI dagegen auf
+  **Ausdauer** (`sim/warrior/protection/ep_test.go`). Mit denselben
+  Verhältnissen ergibt der Server für den Schutzkrieger Ausdauer ≈ 16 ×
+  Stärke, die Vorgabe ≈ 1,8 ×. Die Companion folgt dem Server und der
+  Oberfläche von wowsims (`scaledEpValue`) und schreibt den Hinweis an
+  jedes Tank-Ergebnis. Ob Codex Tank-Gewichte so zeigt, entscheidet
+  Phase 3.
 - **`se`** ist der Standardfehler (Standardabweichung / √Stichproben),
   über die Kennzahlen als unabhängig zusammengerechnet. Ein Unterschied
   innerhalb von etwa zwei `se` ist **kein** Upgrade; Codex muss das so
