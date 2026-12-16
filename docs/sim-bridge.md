@@ -176,8 +176,9 @@ WeintCodex_CompanionSim = {
   Verhältnissen ergibt der Server für den Schutzkrieger Ausdauer ≈ 16 ×
   Stärke, die Vorgabe ≈ 1,8 ×. Die Companion folgt dem Server und der
   Oberfläche von wowsims (`scaledEpValue`) und schreibt den Hinweis an
-  jedes Tank-Ergebnis. Ob Codex Tank-Gewichte so zeigt, entscheidet
-  Phase 3.
+  jedes Tank-Ergebnis. **Entscheidung des Besitzers (16.12.2026): Rüstung
+  bleibt der Bezug** – wie im Server, keine eigene Umrechnung auf Ausdauer.
+  Codex zeigt Tank-Gewichte in Phase 3 mit diesem Hinweis.
 - **`se`** ist der Standardfehler (Standardabweichung / √Stichproben),
   über die Kennzahlen als unabhängig zusammengerechnet. Ein Unterschied
   innerhalb von etwa zwei `se` ist **kein** Upgrade; Codex muss das so
