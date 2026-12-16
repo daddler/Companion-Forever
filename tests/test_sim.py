@@ -91,6 +91,24 @@ def test_low_level_and_unloaded_items_are_problems():
     assert "60" in text and "Hands" in text
 
 
+def test_unknown_level_is_never_level_60():
+
+    req = parse_requests(saved()).get("Testa-Realm")
+    req.level = None
+
+    assert not req.at_level and any("Stufe unbekannt" in p for p in req.problems())
+
+
+def test_level_without_a_request_comes_from_the_entry():
+
+    data = {"sim": {"Zweit-Realm": {"enabled": False, "level": 60},
+                    "Dritt-Realm": {"enabled": False, "level": 42}}}
+    reqs = parse_requests(data)
+
+    assert reqs.get("Zweit-Realm").at_level and not reqs.get("Zweit-Realm").has_request
+    assert not reqs.get("Dritt-Realm").at_level
+
+
 def test_switched_off_character_has_no_request():
 
     reqs = parse_requests({"sim": {"Aus-Realm": {"enabled": False}}})
@@ -683,8 +701,20 @@ def test_page_lists_requests_shows_results_and_marks_stale():
     assert "neu rechnen" in page.result_head.text()
     assert ratio_text([0, 0, 0.6, 0, 1.15, 0]) == "Bedrohung × 0.6 + Tankgefahr (TMI) × 1.15"
 
+    # Erst ab Stufe 60: darunter und mit unbekannter Stufe ist die Seite gesperrt.
     page._on_loaded(service.SimOverview([request_for(template, level=59)], {}))
 
-    assert not page.start_button.isEnabled() and "60" in page.status.text()
+    assert page.stack.currentIndex() == 0 and "Stufe 60" in page.empty.title.text()
+
+    page._on_loaded(service.SimOverview([request_for(template, level=None)], {}))
+
+    assert page.stack.currentIndex() == 0 and "Stufe 60" in page.empty.title.text()
+
+    # Ein 60er ohne Anfrage (abgelehnt) steht da, ein 59er daneben nicht.
+    off = SimRequest(key="Zweit-Realm", enabled=False, level=60)
+    page._on_loaded(service.SimOverview([request_for(template, level=59), off], {}))
+
+    assert page.stack.currentIndex() == 1 and page.tree.topLevelItemCount() == 1
+    assert page.tree.topLevelItem(0).text(2) == "ausgeschaltet"
 
     assert app is not None

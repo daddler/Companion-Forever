@@ -49,6 +49,8 @@ WeintCodex_SavedData.sim = {
   ["Name-Realm"] = {
     enabled  = true,          -- true / false / nil (= nie entschieden, gilt als aus)
     logins60 = 3,             -- echte Anmeldungen auf Stufe 60 (kein /reload)
+    level    = 60,            -- Stufe beim letzten Ein-/Ausschalten (Addon 1.1.18.0);
+                              -- request.level geht vor. Fehlt beides: unbekannt, nicht 60
     request  = {              -- nur bei enabled == true und Stufe 60, sonst fehlt das Feld
       v           = 1,        -- Fassung dieses Vertrags
       updated     = 1797400000,   -- time() beim Schreiben
@@ -246,6 +248,15 @@ die Gegenstände, deren Maske eine Klasse mit Ergebnis trifft – bei einem
 Krieger ~520 KB Text, im Spiel etwa 2 MB Speicher, gelesen beim Laden in
 unter 20 ms (gemessen mit `lua5.1`, nicht im Spiel). Ein Gegenstand, den
 wowsims nicht kennt, bekommt **keine** Zeile im Tooltip.
+
+**Erst ab Stufe 60, auf beiden Seiten** (Wunsch des Besitzers, Dezember
+2026): das Addon fragt nur auf 60 und zeigt den Schalter in den
+Einstellungen erst dort (`SE.SetEnabled` lehnt darunter und bei
+unbekannter Stufe ab); die Seite „Sim“ der Companion listet nur
+Charaktere mit bekannter Stufe ab 60 (`SimRequest.at_level`,
+`SIM_LEVEL` in `core/sim/requests.py`) und ist ohne einen solchen
+gesperrt – mit Erklärung, nicht leer. Rechnen lehnt `problems()` unter
+60 und bei unbekannter Stufe ab.
 
 **Was Codex daraus macht** (`modules/simresults.lua`): Summe Wert ×
 Gewicht des Kandidaten gegen das Angelegte desselben Platzes (Ringe und

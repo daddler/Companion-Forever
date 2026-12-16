@@ -8,6 +8,10 @@ Stufe 60); diese Seite liest sie, rechnet auf Klick mit wowsims/forever
 das Ergebnis nach `data/companion_sim.lua` des Addons. Im Spiel ist es
 nach dem nächsten /reload da.
 
+Erst ab Stufe 60 nutzbar (Wunsch des Besitzers, Dezember 2026): die Liste
+zeigt nur Charaktere, deren Stufe bekannt und mindestens 60 ist; ohne einen
+solchen ist die Seite gesperrt und sagt, warum. Unbekannt ist nicht 60.
+
 Gelesen wird im Thread des Laders aus `on_enter()`, gerechnet in einem
 Thread von `SimRun`; `refresh()` zeichnet nur. In den Spielstand
 schreibt diese Seite nie.
@@ -33,6 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.sim import catalog, service, wowsims
+from core.sim.requests import SIM_LEVEL
 from gui.controllers.saved_loader import SavedDataLoader
 from gui.pages._page import Page
 from gui.pages.professions import muted_label, style_tree
@@ -398,6 +403,16 @@ class SimPage(Page):
                 f"WeintCodex.lua konnte nicht gelesen werden. ({self.data.error})",
             )
 
+        elif self.data.characters and not self._eligible():
+
+            title, text = (
+                f"Sim ab Stufe {SIM_LEVEL}",
+                f"wowsims rechnet nur Stufe {SIM_LEVEL}, darum ist diese Seite erst dann "
+                f"nutzbar. Sobald ein Charakter Stufe {SIM_LEVEL} erreicht, fragt WeintCodex "
+                "beim zweiten Einloggen, ob es für ihn Sims anfragen soll - danach steht er "
+                "hier.",
+            )
+
         else:
 
             title, text = (
@@ -413,9 +428,14 @@ class SimPage(Page):
 
         self.stack.setCurrentIndex(0)
 
+    def _eligible(self) -> list:
+        """Nur Charaktere mit bekannter Stufe ab SIM_LEVEL."""
+
+        return [req for req in self.data.characters if req.at_level]
+
     def refresh(self):
 
-        if not wowsims.supported() or not self.data.characters:
+        if not wowsims.supported() or not self._eligible():
 
             self._show_empty()
 
@@ -431,7 +451,7 @@ class SimPage(Page):
 
         current = None
 
-        for req in self.data.characters:
+        for req in self._eligible():
 
             record = self.data.store.get(req.key)
 
@@ -473,7 +493,7 @@ class SimPage(Page):
 
     def _title(self) -> str:
 
-        n = sum(1 for c in self.data.characters if c.has_request)
+        n = sum(1 for c in self._eligible() if c.has_request)
 
         if n == 0:
             return "Noch keine Anfrage aus dem Spiel."

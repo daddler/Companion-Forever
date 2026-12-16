@@ -24,6 +24,12 @@ VARIABLE = "WeintCodex_SavedData"
 CONTRACT_VERSION = 1
 
 
+# Sims gibt es erst ab dieser Stufe - wowsims rechnet nur Stufe 60, und
+# auf Wunsch des Besitzers (Dezember 2026) ist die Seite davor gesperrt,
+# wie die Frage im Addon. Unbekannte Stufe ist NICHT 60.
+SIM_LEVEL = 60
+
+
 @dataclass
 class SimRequest:
 
@@ -71,6 +77,11 @@ class SimRequest:
     def has_request(self) -> bool:
         return self.version > 0
 
+    @property
+    def at_level(self) -> bool:
+        """Stufe bekannt und mindestens SIM_LEVEL."""
+        return self.level is not None and self.level >= SIM_LEVEL
+
     def problems(self) -> list[str]:
         """Was einen Sim verhindert - leer, wenn gerechnet werden kann."""
 
@@ -80,8 +91,10 @@ class SimRequest:
             return out
         if self.version != CONTRACT_VERSION:
             out.append(f"Anfrage in Fassung {self.version} - diese Companion kennt Fassung {CONTRACT_VERSION}.")
-        if self.level is not None and self.level < 60:
-            out.append(f"Stufe {self.level}: wowsims rechnet nur Stufe 60.")
+        if self.level is None:
+            out.append(f"Stufe unbekannt - Sims gibt es erst ab Stufe {SIM_LEVEL}.")
+        elif self.level < SIM_LEVEL:
+            out.append(f"Stufe {self.level}: Sims gibt es erst ab Stufe {SIM_LEVEL}.")
         if self.unknown:
             out.append("Nicht alle Gegenstände waren geladen (" + ", ".join(self.unknown)
                        + ") - im Spiel kurz warten und /reload.")
@@ -132,11 +145,14 @@ def parse_requests(saved) -> SimRequests:
             continue
         enabled = entry.get("enabled")
         req = SimRequest(key=key, enabled=enabled if isinstance(enabled, bool) else None)
+        # Stufe auch ohne Anfrage (Addon ab 1.1.18.0, beim Ein-/Ausschalten),
+        # damit ein abgelehnter 60er als 60er erscheint.
+        req.level = _int(entry.get("level"))
         raw = entry.get("request")
         if isinstance(raw, dict):
             req.version = _int(raw.get("v")) or 0
             req.updated = _int(raw.get("updated")) or 0
-            req.level = _int(raw.get("level"))
+            req.level = _int(raw.get("level")) if _int(raw.get("level")) is not None else req.level
             req.class_token = str(raw.get("class") or "")
             req.race = str(raw.get("race") or "")
             req.faction = str(raw.get("faction") or "")

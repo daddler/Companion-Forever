@@ -29,6 +29,10 @@ Ausrüstung, mit denselben Zufallszahlen. Im Spiel steht dann „Im Sim
 gemessen: +1,1 % Schaden“. Nur für Schadensklassen; für Tanks und Heiler
 ordnet der Bulk-Sim nicht.
 
+**Erst ab Stufe 60.** Die Seite „Sim“ zeigt nur Charaktere ab Stufe 60;
+solange keiner so weit ist, ist sie gesperrt und sagt, warum. Eine
+unbekannte Stufe zählt nicht als 60.
+
 ## 1.0.11
 
 **Logo statt Fragezeichen in der Addon-Liste.** Der Ordner „WeintCodex Töne“,
