@@ -47,6 +47,10 @@ SPEC_LABELS = {
     "SpecDpsWarrior": "Schaden", "SpecProtectionWarrior": "Schutz",
 }
 
+# Specs von wowsims, die mehrere Bäume abdecken - dort nennt der Titel den
+# Schwerpunkt der Vorlage ("Jäger · Treffsicherheit").
+MULTI_TREE = {"SpecHunter", "SpecMage", "SpecRogue", "SpecWarlock", "SpecHealerPriest", "SpecDpsWarrior"}
+
 # Bäume, für die wowsims keinen Sim hat (nur den Gearplaner).
 NO_SIM = {("druid", 2): "Wiederherstellung (Druide)", ("shaman", 2): "Wiederherstellung (Schamane)"}
 
@@ -169,11 +173,31 @@ class Template:
         return SPEC_CLASS.get(self.spec, "")
 
     @property
-    def title(self) -> str:
-        """"Jäger – Treffsicherheit 31 · Überleben 5 – ohne Begleiter, bleibt auf Distanz"."""
+    def focus(self) -> str:
+        """"Jäger · Treffsicherheit" - der Schwerpunkt, nicht die genaue Verteilung."""
         spec = SPEC_LABELS.get(self.spec, self.spec)
+        main = main_tree_of(self.cls, self.talents)
+        if self.spec in MULTI_TREE and main >= 0:
+            return f"{spec} · {TREE_LABELS[self.cls][main]}"
+        return spec
+
+    @property
+    def built_for(self) -> str:
+        """Die Talentverteilung, für die wowsims die Vorlage gebaut hat."""
+        return tree_summary(self.cls, self.talents)
+
+    @property
+    def title(self) -> str:
+        """
+        "Jäger · Treffsicherheit – ohne Begleiter, bleibt auf Distanz".
+
+        Ohne die genaue Verteilung der Vorlage (Wunsch: „Mich irritiert die
+        Auswahl, wenn man sich meine Skillung anschaut“): gerechnet wird mit
+        den Talenten des Spielers, die Vorlage gibt nur Drehung, Begleiter
+        und Kampf vor. Ihre Verteilung steht als `built_for` im Tooltip.
+        """
         more = extras(self)
-        return f"{spec} – {tree_summary(self.cls, self.talents)}" + (f" – {', '.join(more)}" if more else "")
+        return self.focus + (f" – {', '.join(more)}" if more else "")
 
     @property
     def fight(self) -> str:

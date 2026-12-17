@@ -330,13 +330,17 @@ def test_template_titles_say_what_the_template_sets():
         title = t.title
         for word in ("turret", "aff_wrack", "deepFire", "ffb", "testing", "adaptive", "brand", "Default"):
             assert word not in title, (t.id, title)
-        assert any(name in title for name in catalog.TREE_LABELS[t.cls]), title
+        # Schwerpunkt ja, genaue Verteilung der Vorlage nein - die steht in built_for.
+        assert any(ch.isdigit() for ch in title) is False, title
+        assert t.built_for and any(ch.isdigit() for ch in t.built_for), t.id
         seen.setdefault((t.cls, t.variant, title), []).append(t.id)
     assert all(len(v) == 1 for v in seen.values()), [v for v in seen.values() if len(v) > 1]
 
     pets = catalog.template("TestHunterPets__0__turret__Default__raid")
     assert "mit Fledermaus" in pets.title and "bleibt auf Distanz" in pets.title
-    assert "ohne Begleiter" in catalog.template("TestHunter__0__default__Default__raid").title
+    mm = catalog.template("TestHunter__0__default__Default__raid")
+    assert mm.title == "Jäger · Treffsicherheit – ohne Begleiter, bleibt auf Distanz"
+    assert mm.built_for == "Treffsicherheit 46 · Überleben 5"
 
 
 def test_fight_defaults_come_from_the_template():
@@ -1212,6 +1216,8 @@ def test_page_shows_talents_and_sims_with_changed_ones():
     except Exception:
         pass
 
+    from PySide6.QtCore import Qt
+
     from core.sim import talents as T
     from gui.pages.sim import SimPage
 
@@ -1231,6 +1237,10 @@ def test_page_shows_talents_and_sims_with_changed_ones():
     page._on_loaded(service.SimOverview([req], {"Testa-Realm": {"fingerprint": "f1", "at": 20}},
                                         runs={"Testa-Realm": [own, run]}))
 
+    # Die Auswahl nennt den Schwerpunkt der Vorlage, darunter steht, womit gerechnet wird.
+    assert "Gerechnet wird mit deinen Talenten (Heilig 14 · Schutz 6 · Vergeltung 31)" in page.fight_line.text()
+    assert "gebaut ist sie für" in page.fight_line.text()
+    assert page.template_box.itemData(1, Qt.ToolTipRole).startswith("Gebaut für ")
     assert page.runs.topLevelItem(0).text(1) == "Eigene Talente: Heilig 5 · Vergeltung 46"
     assert "Eigene Talente: Heilig 5 · Vergeltung 46 – die Vorlage gibt nur Drehung" in page.result_head.text()
     assert "Gegenüber dem Ausgangslauf: +1,9 ± 1,4" in page.result_head.text()

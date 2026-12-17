@@ -835,8 +835,15 @@ class SimPage(Page):
 
         f = self.custom_fight() or sim_fight.defaults_of(t)
 
-        # Die Liste schneidet lange Namen ab – die ganze Vorlage steht darunter.
-        self.fight_line.setText("Kampf: " + sim_fight.describe(f) + "\nVorlage: " + t.title)
+        # Die Liste schneidet lange Namen ab – die ganze Vorlage steht darunter,
+        # und was sie vorgibt und was nicht: gerechnet wird mit deinen Talenten.
+        req = self._selected()
+        lines = ["Kampf: " + sim_fight.describe(f), "Vorlage: " + t.title]
+        if req is not None and req.talents is not None:
+            mine = catalog.tree_summary(t.cls, catalog.talent_string(t.cls, req.talents).string)
+            lines.append(f"Gerechnet wird mit deinen Talenten ({mine}); die Vorlage gibt nur Drehung, "
+                         f"Begleiter und Kampf vor – gebaut ist sie für {t.built_for}.")
+        self.fight_line.setText("\n".join(lines))
 
     # --------------------------------------------------
 
@@ -1029,6 +1036,10 @@ class SimPage(Page):
                 continue
 
             self.template_box.addItem(t.title, t.id)
+
+            self.template_box.setItemData(self.template_box.count() - 1,
+                                          f"Gebaut für {t.built_for} – gerechnet wird mit deinen Talenten.",
+                                          Qt.ToolTipRole)
 
         self.template_box.blockSignals(False)
 

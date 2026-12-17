@@ -6,11 +6,11 @@ Alle nennenswerten Änderungen an WeintCompanion.
 
 **Sim: verständliche Vorlagen.** Die Auswahl zeigt nicht mehr die internen
 Testnamen von wowsims („turret“, „aff_wrack“ …), sondern was eine Vorlage
-einstellt: die Verteilung der Talentpunkte, für die sie gebaut ist, dazu
-Begleiter oder Dämon und – wo es in wowsims nachzulesen ist – die
-Spielweise, etwa „Jäger – Tierherrschaft 31 · Treffsicherheit 20 – mit
-Fledermaus, bleibt auf Distanz“. Gerechnet wird weiterhin mit deinen
-Talenten aus dem Spiel.
+vorgibt: den Schwerpunkt, Begleiter oder Dämon und – wo es in wowsims
+nachzulesen ist – die Spielweise, etwa „Jäger · Treffsicherheit – ohne
+Begleiter, bleibt auf Distanz“. Gerechnet wird immer mit deinen Talenten
+aus dem Spiel; das steht unter der Auswahl, zusammen mit der Verteilung,
+für die die Vorlage gebaut ist.
 
 **Sim: eigener Kampf, zum Beispiel für Dungeons.** Neben „Schlachtzug“ und
 „Allein“ gibt es „Eigener Kampf“: Dauer, Zahl der Gegner, Stufe des Ziels,

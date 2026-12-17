@@ -180,7 +180,7 @@ WeintCodex_CompanionSim = {
     ["Name-Realm"] = {
       ["fingerprint"] = "1a2b3c4d",  -- aus der Anfrage; weicht er ab: veraltet
       ["at"] = 1797428290,          -- gerechnet um (Unixzeit)
-      ["title"] = "Vergeltung – Heilig 14 · Schutz 6 · Vergeltung 31 (Schlachtzug)",  -- ab 1.1.0; davor "… – Standard – Schlachtzug"
+      ["title"] = "Vergeltung (Schlachtzug)",  -- ab 1.1.0 Schwerpunkt + Zusätze; davor "… – Standard – Schlachtzug"
       ["spec"] = "SpecRetributionPaladin",
       ["variant"] = "raid",         -- "raid", "tank" (mit Heilmodell) oder "solo"
       ["talents"] = "050250002-501-05233011201301351",   -- wie gesimt
@@ -369,11 +369,16 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    geringsten Abstand. Der Spieler kann eine andere wählen, „allein“
    (ein Ziel, 60 s) oder Schlachtzug, und 2 000/5 000/20 000 Durchläufe.
    **Seit 1.1.0** heißen die Vorlagen nach dem, was sie einstellen
-   (`Template.title`: Talentverteilung mit deutschen Baumnamen,
-   Begleiter/Dämon aus den Klassenoptionen, dazu nur Zusätze, deren
-   Bedeutung in wowsims nachgelesen ist – „turret“ = „bleibt auf
-   Distanz“, siehe `EXTRA_LABELS`), nie nach den Testnamen von wowsims.
-   Gerechnet wird weiter mit den Talenten aus dem Spiel.
+   (`Template.title`: Schwerpunkt – bei Specs über mehrere Bäume der
+   Hauptbaum, „Jäger · Treffsicherheit“ –, Begleiter/Dämon aus den
+   Klassenoptionen, dazu nur Zusätze, deren Bedeutung in wowsims
+   nachgelesen ist – „turret“ = „bleibt auf Distanz“, siehe
+   `EXTRA_LABELS`), nie nach den Testnamen von wowsims. **Nicht** mit der
+   genauen Verteilung der Vorlage: neben der eigenen Skillung las sich
+   „Treffsicherheit 46 · Überleben 5“ wie die eigene. Die steht als
+   `Template.built_for` im Tooltip; unter der Auswahl steht, dass mit den
+   Talenten aus dem Spiel gerechnet wird und die Vorlage nur Drehung,
+   Begleiter und Kampf vorgibt.
 3a. **Kampf** (`core/sim/fight.py`, seit 1.1.0): „Schlachtzug“ und
    „Allein“ nehmen den Kampf der Vorlage. „Eigener Kampf“ geht von der
    Schlachtzug-Vorlage aus und setzt Dauer (30 s–5 min), Zahl der Ziele
