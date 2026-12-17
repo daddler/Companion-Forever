@@ -224,6 +224,30 @@ def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, se
     return out
 
 
+def raid_request(built: Built):
+    """
+    Dieselbe Rechnung als einfacher Sim (RaidSimRequest): ein Durchgang
+    mit allen Durchläufen, ohne Gewichte. Für die Durchschnittswerte im
+    Verlauf (1.0.14) und als Grundlage des Bulk-Sims.
+    """
+
+    sw = built.request
+    rs = api_pb2.RaidSimRequest()
+    if sw.HasField("raid") and sw.raid.parties:
+        rs.raid.CopyFrom(sw.raid)
+    else:
+        party = rs.raid.parties.add()
+        party.players.add().CopyFrom(sw.player)
+        party.buffs.CopyFrom(sw.party_buffs)
+        rs.raid.buffs.CopyFrom(sw.raid_buffs)
+        rs.raid.debuffs.CopyFrom(sw.debuffs)
+        rs.raid.tanks.extend(sw.tanks)
+        rs.raid.num_active_parties = 1
+    rs.encounter.CopyFrom(sw.encounter)
+    rs.sim_options.CopyFrom(sw.sim_options)
+    return rs
+
+
 # --------------------------------------------------
 # Phase 4: Bulk-Sim - Kandidaten gegen die Grundausrüstung
 # --------------------------------------------------
@@ -267,18 +291,7 @@ def build_bulk(built: Built, candidates: list, db: ItemDatabase) -> BuiltBulk:
     if sw.HasField("raid") and sw.raid.parties and sw.raid.parties[0].players:
         player = sw.raid.parties[0].players[0]
 
-    rs = api_pb2.RaidSimRequest()
-    if sw.HasField("raid") and sw.raid.parties:
-        rs.raid.CopyFrom(sw.raid)
-    else:
-        party = rs.raid.parties.add()
-        party.players.add().CopyFrom(player)
-        party.buffs.CopyFrom(sw.party_buffs)
-        rs.raid.buffs.CopyFrom(sw.raid_buffs)
-        rs.raid.debuffs.CopyFrom(sw.debuffs)
-        rs.raid.num_active_parties = 1
-    rs.encounter.CopyFrom(sw.encounter)
-    rs.sim_options.CopyFrom(sw.sim_options)
+    rs = raid_request(built)
 
     bulk = api_pb2.BulkSimRequest()
     bulk.base_request.CopyFrom(rs)

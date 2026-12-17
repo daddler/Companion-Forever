@@ -485,11 +485,13 @@ def test_gear_ids_are_numbers_from_item_strings():
 
 class FakeServer:
 
-    def __init__(self, fail: str = "", fail_bulk: str = ""):
+    def __init__(self, fail: str = "", fail_bulk: str = "", fail_raid: str = ""):
         self.fail = fail
         self.fail_bulk = fail_bulk
+        self.fail_raid = fail_raid
         self.stopped = False
         self.bulk_request = None
+        self.raid_request = None
 
     def __enter__(self):
         return self
@@ -513,6 +515,16 @@ class FakeServer:
         if on_progress:
             on_progress(1, 1)
         return fake_result(request)
+
+    def raid_sim(self, request, on_progress=None, cancelled=None):
+        self.raid_request = request
+        if self.fail_raid:
+            raise wowsims.SimError(self.fail_raid)
+        result = api_pb2.RaidSimResult()
+        me = result.raid_metrics.parties.add().players.add()
+        me.dps.avg, me.dps.stdev = 512.34, 40.0
+        me.threat.avg, me.threat.stdev = 700.0, 50.0
+        return result
 
     def bulk_sim(self, request, on_progress=None, cancelled=None):
         self.bulk_request = request
@@ -570,6 +582,112 @@ def test_a_run_stores_the_result_and_writes_the_addon_file(tmp_path):
     assert table["classes"] == ["PALADIN"] and "1001" in table["items"]
     text = (tmp_path / "addon" / "data" / results.FILE_NAME).read_text(encoding="utf-8")
     assert '["items"]' in text and "Strength=12" in text
+
+
+def test_a_run_lands_in_the_history_with_gear_talents_and_damage(tmp_path):
+
+    from core.sim import history
+
+    template = catalog.template(RET)
+    server = FakeServer()
+
+    done = run_with(tmp_path, request_for(template), server)
+
+    assert done["err"] == ""
+    runs = history.read(tmp_path / "sim_history.json")["Testa-Realm"]
+    assert len(runs) == 1
+    run = runs[0]
+    # Schaden im Mittel aus einem eigenen, einfachen Sim derselben Rechnung
+    assert server.raid_request.raid.parties[0].players[0].talents_string == run["talents"]
+    assert run["metrics"]["dps"] == {"avg": 512.3, "se": round(40.0 / 1000 ** 0.5, 1)}
+    assert "tps" not in run["metrics"]                 # Vergeltung: nur Schaden gewichtet
+    # womit gerechnet wurde - mit Verzauberung und dem, was wowsims nicht kennt
+    head = run["gearRows"][0]
+    assert head["slot"] == "HeadSlot" and head["name"] == "Helm" and head["enchant"] == 7
+    assert head["enchantName"] == "Glanz"
+    feet = [r for r in run["gearRows"] if r["slot"] == "FeetSlot"][0]
+    assert feet["known"] is False and "name" not in feet
+    assert run["gearStrings"]["FeetSlot"].startswith("item:4242")
+    assert run["talentText"].startswith("Heilig") and run["talentRanks"]
+    assert run["fightText"].startswith("3 min")
+
+
+def test_without_a_damage_measurement_there_is_no_zero(tmp_path):
+
+    from core.sim import history
+
+    done = run_with(tmp_path, request_for(catalog.template(RET)), FakeServer(fail_raid="kaputt"))
+
+    assert done["err"] == ""                           # die Gewichte gelten trotzdem
+    run = history.read(tmp_path / "sim_history.json")["Testa-Realm"][0]
+    assert "metrics" not in run
+    assert any("Schaden im Mittel nicht gemessen" in w for w in run["warnings"])
+
+
+def test_a_replay_goes_to_the_history_only(tmp_path):
+
+    import dataclasses
+
+    from core.sim import history
+
+    template = catalog.template(RET)
+    first = run_with(tmp_path, request_for(template), FakeServer())
+    lua = tmp_path / "addon" / "data" / results.FILE_NAME
+    before = (results.load_store(tmp_path / "sim_results.json"), lua.read_text(encoding="utf-8"))
+
+    old = history.read(tmp_path / "sim_history.json")["Testa-Realm"][0]
+    req = dataclasses.replace(request_for(template), gear={"HeadSlot": "item:1001:0:0:0:0:0:0:0:60"},
+                              fingerprint="alt")
+    done = {}
+    service.SimRun(req, None, False, 1000, tmp_path / "addon", replay_of=old["id"],
+                   finished=lambda rec, err: done.update(rec=rec, err=err),
+                   server_factory=lambda: FakeServer(), store_path=tmp_path / "sim_results.json",
+                   installer=lambda progress=None: None).run()
+
+    assert first["err"] == "" and done["err"] == ""
+    runs = history.read(tmp_path / "sim_history.json")["Testa-Realm"]
+    assert [r.get("replayOf") for r in runs] == [old["id"], None]
+    assert runs[0]["id"] != old["id"] and "enchant" not in runs[0]["gearRows"][0]
+    # Spiel und Speicher bleiben beim echten Ergebnis
+    assert results.load_store(tmp_path / "sim_results.json") == before[0]
+    assert lua.read_text(encoding="utf-8") == before[1]
+
+
+def test_results_from_before_the_history_stay_visible(tmp_path):
+
+    from core.sim import history
+
+    old = {"fingerprint": "f0", "at": 5, "title": "Alt", "spec": "SpecRetributionPaladin",
+           "gear": {"HeadSlot": 1001}, "ep": {"Strength": 2.0}, "talents": "", "class": "PALADIN"}
+    path = tmp_path / "sim_history.json"
+
+    shown = history.load({"Testa-Realm": old}, path)["Testa-Realm"]
+    assert len(shown) == 1 and shown[0]["legacy"] and "metrics" not in shown[0]
+    assert shown[0]["gearRows"] == [{"slot": "HeadSlot", "id": 1001, "known": None}]
+    assert not path.exists()                           # nur gezeigt, nicht geschrieben
+    assert history.is_current(shown[0], old)
+
+    # Ein neuer Lauf ersetzt das Ergebnis - der alte bleibt im Verlauf
+    (tmp_path / "addon" / "data").mkdir(parents=True)
+    results.save_store({"Testa-Realm": old}, tmp_path / "sim_results.json")
+    done = {}
+    service.SimRun(request_for(catalog.template(RET)), None, False, 1000, tmp_path / "addon",
+                   finished=lambda rec, err: done.update(rec=rec, err=err),
+                   server_factory=lambda: FakeServer(), store_path=tmp_path / "sim_results.json",
+                   installer=lambda progress=None: None).run()
+    runs = history.read(path)["Testa-Realm"]
+    assert [bool(r.get("legacy")) for r in runs] == [False, True]
+
+
+def test_history_keeps_at_most_the_limit(tmp_path):
+
+    from core.sim import history
+
+    path = tmp_path / "h.json"
+    for i in range(history.LIMIT + 5):
+        history.add("A-B", {"id": str(i), "at": i}, path)
+    runs = history.read(path)["A-B"]
+    assert len(runs) == history.LIMIT and runs[0]["id"] == str(history.LIMIT + 4)
 
 
 CANDIDATES = [
@@ -798,3 +916,76 @@ def test_page_lists_requests_shows_results_and_marks_stale():
     assert page.tree.topLevelItem(0).text(2) == "ausgeschaltet"
 
     assert app is not None
+
+
+def test_page_shows_the_history_with_gear_and_replays_older_runs():
+
+    import os
+    import types
+
+    pytest.importorskip("PySide6")
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+
+    from gui.theme.theme_manager import init_theme
+
+    try:
+        init_theme(types.SimpleNamespace(data={}, save=lambda: None))
+    except Exception:
+        pass
+
+    from gui.pages.sim import SimPage, metric_text
+
+    template = catalog.template(RET)
+    req = request_for(template)
+    base = {"title": template.title + " (Schlachtzug)", "iterations": 5000, "ref": "AttackPower",
+            "ratios": [1, 0, 0, 0, 0, 0], "ep": {"Strength": 2.5, "AttackPower": 1.0}, "se": {},
+            "warnings": [], "wowsims": "v1.0.74", "class": "PALADIN", "talents": "", "fightText": "3 min · 1 Ziel"}
+    now = dict(base, id="20-f1", at=20, fingerprint="f1", metrics={"dps": {"avg": 1234.5, "se": 2.0}},
+               gearRows=[{"slot": "HeadSlot", "id": 1001, "known": True, "name": "Helm", "enchant": 7,
+                          "enchantName": "Glanz", "ilvl": 63}],
+               gearStrings={"HeadSlot": "item:1001:7:0:0:0:0:0:0:60"}, talentRanks={"1": 1})
+    older = dict(base, id="10-f0", at=10, fingerprint="f0",
+                 gearRows=[{"slot": "HeadSlot", "id": 1001, "known": True, "name": "Helm"},
+                           {"slot": "FeetSlot", "id": 4242, "known": False}],
+                 gearStrings={"HeadSlot": "item:1001:0:0:0:0:0:0:0:60"}, talentRanks={"1": 1})
+    legacy = dict(base, id="5-x", at=5, fingerprint="x", legacy=True,
+                  gearRows=[{"slot": "HeadSlot", "id": 1001, "known": None}])
+    store = {"Testa-Realm": {"fingerprint": "f1", "at": 20}}
+
+    page = SimPage(types.SimpleNamespace(state=types.SimpleNamespace(wow_path="/wow", addon_path=None)))
+    page._on_loaded(service.SimOverview([req], store, runs={"Testa-Realm": [now, older, legacy]},
+                                        names={1001: "Helm der Probe"}))
+
+    assert page.runs.topLevelItemCount() == 3
+    first = page.runs.topLevelItem(0)
+    assert first.text(2) == "1.234,5" and first.font(0).bold()          # steht im Spiel
+    assert page.runs.topLevelItem(2).text(2) == "–"                      # nicht gemessen, nicht 0
+    assert "Schaden pro Sekunde: 1.234,5 ± 2,0" in page.result_head.text()
+    assert "steht im Spiel" in page.result_head.text()
+    assert page.gear.topLevelItem(0).text(1) == "Helm der Probe"          # deutscher Name aus dem Bestand
+    assert page.gear.topLevelItem(0).text(3) == "Glanz"
+    assert not page.replay_button.isEnabled()                            # angelegte Ausrüstung
+
+    page.runs.setCurrentItem(page.runs.topLevelItem(1))
+    assert "Älterer Lauf" in page.result_head.text()
+    assert "nicht gemessen" in page.result_head.text()
+    assert "kennt wowsims nicht" in page.gear.topLevelItem(1).text(1)
+    assert page.replay_button.isEnabled()
+    replay = page._replay_request()
+    assert replay.gear == older["gearStrings"] and replay.talents == {1: 1} and replay.fingerprint == "f0"
+    assert replay.candidates == []
+
+    page.runs.setCurrentItem(page.runs.topLevelItem(2))
+    assert "vor Companion 1.0.14" in page.result_head.text()
+    assert page.gear.topLevelItem(0).text(3) == "nicht gemerkt"
+    assert not page.replay_button.isEnabled()
+
+    page.view_switch.setValue(2)
+    assert page.views.currentIndex() == 2
+    assert page.talents_text.text().startswith("ohne Talente")
+    assert metric_text({}, "dps") == "" and metric_text({"dps": {"avg": 0.0}}, "dps") == "0,0"

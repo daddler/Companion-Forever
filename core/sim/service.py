@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import logging
 import threading
+from pathlib import Path
 
 from core.sim import build as sim_build
-from core.sim import catalog, results, wowsims
+from core.sim import catalog, history, results, wowsims
 from core.sim import items as sim_items
 
 
@@ -44,7 +45,7 @@ class SimRun:
 
     def __init__(self, request, template_id: str | None, solo: bool, iterations: int, addon_path,
                  status=None, progress=None, finished=None, server_factory=None, store_path=None,
-                 installer=None, items_path=None, fight=None):
+                 installer=None, items_path=None, fight=None, replay_of: str = ""):
         self.request = request
         self.template_id = template_id
         self.solo = solo
@@ -66,6 +67,12 @@ class SimRun:
         self._cancel = threading.Event()
         # 1.0.13: eigener Kampf (core/sim/fight.Fight) oder None = wie die Vorlage.
         self.fight = fight
+        # 1.0.14: Wiederholung eines Laufs aus dem Verlauf (dessen Kennung).
+        # Gerechnet wird mit der damaligen Ausrüstung und den damaligen
+        # Talenten; das Ergebnis geht nur in den Verlauf, nie an das Addon -
+        # dort muss das Ergebnis zur angelegten Ausrüstung passen.
+        self.replay_of = replay_of
+        self._history_path = history.path_next_to(store_path) if store_path is not None else None
 
     def cancel(self):
         self._cancel.set()
@@ -146,14 +153,43 @@ class SimRun:
                                 raise
                             bulk_note = f"Bulk-Sim fehlgeschlagen: {exc}"
 
+            #
+            # 1.0.14: derselbe Kampf einmal ohne Gewichte - für Schaden,
+            # Heilung und Bedrohung im Mittel. Scheitert er, fehlen sie im
+            # Verlauf (unbekannt, nie 0); die Gewichte bleiben gültig.
+            #
+            metrics, metrics_note = {}, ""
+            self._status("Miss Schaden im Mittel …")
+            try:
+                baseline = server.raid_sim(sim_build.raid_request(built), on_progress=self._progress,
+                                           cancelled=self._cancel.is_set)
+                metrics = history.metrics_of(baseline, self.iterations, template)
+            except wowsims.SimError as exc:
+                if self._cancel.is_set():
+                    raise
+                metrics_note = f"Schaden im Mittel nicht gemessen: {exc}"
+
         summary = results.summarize(result, built.request, template)
         rec = results.record(self.request, built, summary, self.iterations)
         if bulk is not None:
             rec["bulk"] = bulk
         if bulk_note:
             rec["warnings"].append(bulk_note)
+        if metrics_note:
+            rec["warnings"].append(metrics_note)
+
+        item = history.entry(rec, self.request, built, db, metrics, replay_of=self.replay_of)
+        if self.replay_of:
+            history.add(self.request.key, item, self._history_path)
+            return item
 
         store = results.load_store(self._store_path)
+        # Das bisherige Ergebnis von vor 1.0.14 verschwände sonst mit dem neuen.
+        old = store.get(self.request.key)
+        runs = history.read(self._history_path).get(self.request.key, [])
+        if old and not any(e.get("at") == old.get("at") and e.get("fingerprint") == old.get("fingerprint") for e in runs):
+            history.add(self.request.key, history.legacy(old), self._history_path)
+        history.add(self.request.key, item, self._history_path)
         store[self.request.key] = rec
         results.save_store(store, self._store_path)
 
@@ -169,6 +205,8 @@ class SimRun:
 
         if not results.write_addon_file(self.addon_path, store, items=table):
             rec.setdefault("warnings", []).append("Datei für das Addon nicht geschrieben (Addon-Ordner nicht gefunden).")
+            item.setdefault("warnings", []).append(rec["warnings"][-1])
+            history.add(self.request.key, item, self._history_path)
         return rec
 
 
@@ -176,13 +214,22 @@ class SimRun:
 # Für die Seite: Anfragen und gemerkte Ergebnisse in einem Zug
 # --------------------------------------------------
 
+# Ein Pfad, den es nicht gibt: ein SimOverview ohne gelesenen Verlauf
+# (Prüfungen, Leerzustand) stellt nur die Ergebnisse dar.
+_NO_FILE = Path("/nonexistent/sim_history.json")
+
+
 class SimOverview:
     """Was die Seite zeigt; gelesen im Thread des Laders."""
 
-    def __init__(self, characters=None, store=None, error: str = ""):
+    def __init__(self, characters=None, store=None, error: str = "", runs=None, names=None):
         self.characters = list(characters or [])
         self.store = dict(store or {})
         self.error = error
+        # 1.0.14: Verlauf je Charakter (core/sim/history.load) und deutsche
+        # Gegenstandsnamen aus dem Bestand von WeintCodex (Nummer -> Name).
+        self.runs = dict(runs if runs is not None else history.load(self.store, _NO_FILE))
+        self.names = dict(names or {})
 
     def get(self, key: str):
         for c in self.characters:
@@ -195,7 +242,16 @@ def overview(wow_path, addon_path=None) -> SimOverview:
     from core.sim import requests as sim_requests
 
     reqs = sim_requests.load(wow_path, addon_path) if wow_path else sim_requests.SimRequests()
-    return SimOverview(reqs.characters, results.load_store(), reqs.error)
+    store = results.load_store()
+    names = {}
+    if wow_path:
+        from core import inventory
+
+        try:
+            names = inventory.load(wow_path).names
+        except Exception:  # der Bestand ist eine Zugabe - ohne ihn englische Namen
+            log.exception("Bestand für Gegenstandsnamen nicht lesbar")
+    return SimOverview(reqs.characters, store, reqs.error, runs=history.load(store), names=names)
 
 
 def stale(request, record: dict | None) -> bool:

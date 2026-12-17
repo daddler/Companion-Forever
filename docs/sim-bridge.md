@@ -369,8 +369,29 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    heraus und steht als Hinweis im Ergebnis.
 5. **Rechnen**: `POST /statWeightsAsync?requestId=…`, dann
    `/asyncProgress` abfragen; Abbrechen über `/abortById`.
+5a. **Schaden im Mittel** (seit 1.0.14): dieselbe Rechnung noch einmal als
+   einfacher Sim (`/raidSimAsync`, `build.raid_request`), ohne Gewichte.
+   Gemerkt werden Mittel und Standardfehler des Spielers (Schaden mit
+   Begleiter, bei Heilern Heilung, bei Tanks auch Bedrohung und
+   erlittener Schaden). Scheitert dieser Sim, fehlen die Werte – nie 0 –,
+   und das Ergebnis sagt es; die Gewichte bleiben gültig.
 6. **Merken und schreiben**: `sim_results.json`, danach
    `data/companion_sim.lua`.
+7. **Verlauf** (`core/sim/history.py`, seit 1.0.14): jeder Lauf zusätzlich
+   in `sim_history.json` im Ordner der Companion, höchstens 30 je
+   Charakter – mit den Itemstrings, je Platz Name, Stufe, Verzauberung
+   und Zufallswerte, wie wowsims sie kennt (englisch), den Talentrangen
+   aus dem Spiel, Kampf und Mittelwerten. **Nichts davon geht ins Addon.**
+   Ergebnisse von vor 1.0.14 stehen aus `sim_results.json` als Eintrag
+   ohne Verzauberungen und Mittelwerte darin (`legacy`) und werden in den
+   Verlauf geschrieben, wenn ein neuer Lauf sie ersetzt. Die Seite zeigt
+   deutsche Gegenstandsnamen aus dem Bestand von WeintCodex
+   (`WeintCodex_SavedData.inventory.names`, nur gelesen), sonst den Namen
+   aus wowsims und sagt das. **Wiederholung**: ein älterer Lauf lässt sich
+   mit seiner Ausrüstung und seinen Talenten, aber mit Vorlage, Kampf und
+   Durchläufen von heute neu rechnen; so ein Lauf (`replayOf`) steht nur im
+   Verlauf, `sim_results.json` und die Datei fürs Addon bleiben beim
+   Ergebnis der angelegten Ausrüstung.
 
 ## Grenzen, die auch Phase 2–4 nicht aufheben
 

@@ -202,6 +202,11 @@ class Server:
 
         return self._run_async("/statWeightsAsync", "final_weight_result", request, on_progress, cancelled, poll)
 
+    def raid_sim(self, request, on_progress=None, cancelled=None, poll: float = 0.5):
+        """Einfacher Sim (1.0.14: Durchschnittswerte im Verlauf); gibt RaidSimResult zurück."""
+
+        return self._run_async("/raidSimAsync", "final_raid_result", request, on_progress, cancelled, poll)
+
     def bulk_sim(self, request, on_progress=None, cancelled=None, poll: float = 0.5):
         """Bulk-Sim (Phase 4): Kandidaten gegen die Grundausrüstung; gibt BulkSimResult zurück."""
 

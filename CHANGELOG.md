@@ -2,6 +2,29 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.0.14
+
+**Sim: jeder Lauf bleibt stehen.** Unter „Ergebnisse“ stehen links alle Sims
+des Charakters (bis zu 30), rechts der gewählte: Statgewichte, die
+Ausrüstung mit Gegenstandsstufe und Verzauberung, die Talentverteilung und
+der Kampf, mit dem gerechnet wurde. Fett ist das Ergebnis, das im Spiel
+steht.
+
+**Sim: Schaden im Mittel.** Jeder Sim misst jetzt auch, wie viel Schaden pro
+Sekunde (bei Heilern Heilung, bei Tanks auch Bedrohung) herauskommt – mit
+Unsicherheit. Ältere Läufe haben diese Zahl nicht; dort steht „nicht
+gemessen“, nie 0.
+
+**Sim: mit alter Ausrüstung neu rechnen.** Ein älterer Lauf lässt sich mit
+seiner damaligen Ausrüstung und seinen Talenten neu rechnen, mit Vorlage
+und Kampf von heute – etwa um alte und neue Ausrüstung im selben Kampf zu
+vergleichen. So eine Wiederholung steht nur in der Companion, nicht im
+Spiel.
+
+Gegenstandsnamen stehen auf Deutsch da, wenn WeintCodex den Gegenstand im
+Bestand gesehen hat, sonst auf Englisch; Verzauberungen und einzelne
+Talente gibt es noch nicht auf Deutsch.
+
 ## 1.0.13
 
 **Sim: verständliche Vorlagen.** Die Auswahl zeigt nicht mehr die internen

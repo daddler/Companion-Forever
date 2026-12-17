@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.sim import catalog, service, wowsims
+from core.sim import catalog, history, service, wowsims
 from core.sim import fight as sim_fight
 from core.sim.requests import SIM_LEVEL
 from gui.controllers.saved_loader import SavedDataLoader
@@ -48,6 +48,7 @@ from gui.pages.professions import muted_label, style_tree
 from gui.widgets.card import Card
 from gui.widgets.empty_state import EmptyState
 from gui.widgets.eyebrow import eyebrow_label
+from gui.widgets.segmented_control import SegmentedControl
 
 
 #
@@ -137,6 +138,35 @@ def ratio_text(ratios) -> str:
         if value:
             parts.append(f"{METRIC_LABELS.get(metric, metric)} × {value:g}")
     return " + ".join(parts)
+
+
+def _number(value: float) -> str:
+    """1234.5 -> "1.234,5" (deutsch)."""
+
+    return f"{value:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def metric_text(metrics, key: str, short: bool = False) -> str:
+    """"686,7 ± 0,6" - oder "" wenn nicht gemessen (nie 0)."""
+
+    m = (metrics or {}).get(key)
+    if not isinstance(m, dict) or not isinstance(m.get("avg"), (int, float)):
+        return ""
+    if short:
+        return _number(m["avg"])
+    se = m.get("se")
+    return _number(m["avg"]) + (f" ± {_number(se)}" if isinstance(se, (int, float)) else "")
+
+
+def metrics_line(metrics) -> str:
+    """Alle gemessenen Mittelwerte in einer Zeile."""
+
+    parts = []
+    for key, label in history.METRIC_LABELS.items():
+        text = metric_text(metrics, key)
+        if text:
+            parts.append(f"{label}: {text}")
+    return " · ".join(parts)
 
 
 def _loader(manager) -> SavedDataLoader:
@@ -238,7 +268,7 @@ class SimPage(Page):
 
         chars.addWidget(self.tree, 1)
 
-        column.addWidget(chars, 2)
+        column.addWidget(chars, 1)
 
         #
         # Rechnen
@@ -349,16 +379,77 @@ class SimPage(Page):
         column.addWidget(controls)
 
         #
-        # Ergebnis
+        # Ergebnisse: links jeder Lauf, rechts der gewählte (1.0.14)
         #
 
         result = Card()
 
-        result.addWidget(eyebrow_label("STATGEWICHTE"))
+        result.addWidget(eyebrow_label("ERGEBNISSE"))
+
+        body = QHBoxLayout()
+
+        body.setSpacing(16)
+
+        left = QVBoxLayout()
+
+        self.runs = QTreeWidget()
+
+        self.runs.setColumnCount(3)
+
+        self.runs.setHeaderLabels(["Gerechnet", "Vorlage", "Schaden/s"])
+
+        self.runs.setRootIsDecorated(False)
+
+        self.runs.setMinimumWidth(360)
+
+        self.runs.setMinimumHeight(200)
+
+        style_tree(self.runs)
+
+        rhead = self.runs.header()
+
+        rhead.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+
+        rhead.setSectionResizeMode(1, QHeaderView.Stretch)
+
+        rhead.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+
+        self.runs.currentItemChanged.connect(lambda *_: self._show_run())
+
+        left.addWidget(self.runs, 1)
+
+        self.runs_note = muted_label()
+
+        self.runs_note.setText(
+            f"Jeder Sim bleibt hier stehen, höchstens {history.LIMIT} je Charakter. "
+            "Fett: das Ergebnis, das im Spiel steht."
+        )
+
+        left.addWidget(self.runs_note)
+
+        body.addLayout(left, 2)
+
+        right = QVBoxLayout()
 
         self.result_head = muted_label()
 
-        result.addWidget(self.result_head)
+        right.addWidget(self.result_head)
+
+        self.view_switch = SegmentedControl([
+            ("Statgewichte", 0), ("Ausrüstung", 1), ("Talente", 2), ("Kampf", 3),
+        ])
+
+        self.view_switch.valueChanged.connect(self._on_view)
+
+        right.addWidget(self.view_switch, 0, Qt.AlignLeft)
+
+        self.views = QStackedWidget()
+
+        weights_view = QWidget()
+
+        wcol = QVBoxLayout(weights_view)
+
+        wcol.setContentsMargins(0, 0, 0, 0)
 
         self.weights = QTreeWidget()
 
@@ -379,13 +470,67 @@ class SimPage(Page):
         for i in (1, 2):
             whead.setSectionResizeMode(i, QHeaderView.ResizeToContents)
 
-        result.addWidget(self.weights, 1)
+        wcol.addWidget(self.weights, 1)
+
+        self.weights_note = muted_label()
+
+        wcol.addWidget(self.weights_note)
+
+        self.views.addWidget(weights_view)
+
+        self.gear = QTreeWidget()
+
+        self.gear.setColumnCount(4)
+
+        self.gear.setHeaderLabels(["Platz", "Gegenstand", "Stufe", "Verzauberung"])
+
+        self.gear.setRootIsDecorated(False)
+
+        style_tree(self.gear)
+
+        ghead = self.gear.header()
+
+        ghead.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+
+        ghead.setSectionResizeMode(1, QHeaderView.Stretch)
+
+        ghead.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+
+        ghead.setSectionResizeMode(3, QHeaderView.Stretch)
+
+        self.views.addWidget(self.gear)
+
+        self.talents_text = self._text_view()
+
+        self.fight_text = self._text_view()
+
+        right.addWidget(self.views, 1)
 
         self.result_foot = muted_label()
 
-        result.addWidget(self.result_foot)
+        right.addWidget(self.result_foot)
 
-        column.addWidget(result, 3)
+        actions = QHBoxLayout()
+
+        self.replay_button = QPushButton("Mit dieser Ausrüstung neu rechnen")
+
+        self.replay_button.setObjectName("secondary")
+
+        self.replay_button.setCursor(Qt.PointingHandCursor)
+
+        self.replay_button.clicked.connect(self._replay)
+
+        actions.addWidget(self.replay_button)
+
+        actions.addStretch(1)
+
+        right.addLayout(actions)
+
+        body.addLayout(right, 3)
+
+        result.addLayout(body, 1)
+
+        column.addWidget(result, 4)
 
         self.stack.addWidget(content)
 
@@ -794,39 +939,200 @@ class SimPage(Page):
 
         self._show_fight()
 
-    def _show_result(self):
+    def _text_view(self) -> QLabel:
+        """Eine Ansicht aus Text (Talente, Kampf) im Stapel rechts."""
+
+        box = QWidget()
+
+        col = QVBoxLayout(box)
+
+        col.setContentsMargins(0, 4, 0, 0)
+
+        label = QLabel("")
+
+        label.setWordWrap(True)
+
+        label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
+        label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+
+        col.addWidget(label)
+
+        col.addStretch(1)
+
+        self.views.addWidget(box)
+
+        return label
+
+    def _on_view(self, index):
+
+        self.views.setCurrentIndex(int(index))
+
+    def _runs(self) -> list:
 
         req = self._selected()
 
-        record = self.data.store.get(req.key) if req else None
+        return list(self.data.runs.get(req.key, [])) if req else []
+
+    def _current_run(self):
+
+        item = self.runs.currentItem()
+
+        if item is None:
+            return None
+
+        wanted = item.data(0, Qt.UserRole)
+
+        for run in self._runs():
+            if run.get("id") == wanted:
+                return run
+
+        return None
+
+    def _show_result(self):
+        """Die Läufe des gewählten Charakters, neuester zuerst."""
+
+        req = self._selected()
+
+        store_rec = self.data.store.get(req.key) if req else None
+
+        keep = getattr(self, "_select_run", None)
+
+        if keep is None and self.runs.currentItem() is not None:
+            keep = self.runs.currentItem().data(0, Qt.UserRole)
+
+        self._select_run = None
+
+        self.runs.blockSignals(True)
+
+        self.runs.clear()
+
+        current = None
+
+        for run in self._runs():
+
+            when = time.strftime("%d.%m. %H:%M", time.localtime(run.get("at") or 0))
+
+            title = run.get("title") or "?"
+
+            if run.get("replayOf"):
+                title = "Wiederholung: " + title
+
+            dps = metric_text(run.get("metrics"), "dps", short=True)
+
+            item = QTreeWidgetItem([when, title, dps or "–"])
+
+            item.setData(0, Qt.UserRole, run.get("id"))
+
+            tip = [title]
+
+            if run.get("fightText"):
+                tip.append("Kampf: " + run["fightText"])
+
+            if not dps:
+                tip.append("Schaden im Mittel nicht gemessen" +
+                           (" (vor 1.0.14 gerechnet)." if run.get("legacy") else "."))
+
+            if history.is_current(run, store_rec):
+
+                tip.append("Dieses Ergebnis steht im Spiel.")
+
+                for col in range(3):
+                    f = item.font(col)
+                    f.setBold(True)
+                    item.setFont(col, f)
+
+            item.setToolTip(1, "\n".join(tip))
+
+            self.runs.addTopLevelItem(item)
+
+            if run.get("id") == keep:
+                current = item
+
+        if current is None and self.runs.topLevelItemCount():
+            current = self.runs.topLevelItem(0)
+
+        self.runs.setCurrentItem(current)
+
+        self.runs.blockSignals(False)
+
+        self._show_run()
+
+    def _show_run(self):
+
+        req = self._selected()
+
+        run = self._current_run()
+
+        store_rec = self.data.store.get(req.key) if req else None
 
         self.weights.clear()
 
-        if not record:
+        self.gear.clear()
+
+        if not run:
 
             self.result_head.setText("Für diesen Charakter wurde noch nicht gerechnet.")
 
-            self.result_foot.setText("")
+            for label in (self.result_foot, self.weights_note, self.talents_text, self.fight_text):
+                label.setText("")
+
+            self._update_buttons()
 
             return
 
-        when = time.strftime("%d.%m.%Y %H:%M", time.localtime(record.get("at") or 0))
+        when = time.strftime("%d.%m.%Y %H:%M", time.localtime(run.get("at") or 0))
 
-        head = f"{record.get('title', '?')} · {record.get('iterations', '?')} Durchläufe · {when}"
+        head = [f"{run.get('title', '?')} · {run.get('iterations', '?')} Durchläufe · {when}"]
 
-        if record.get("fightText"):
-            head += "\nKampf: " + record["fightText"]
+        measured = metrics_line(run.get("metrics"))
 
-        if service.stale(req, record):
-            head += " · Ausrüstung oder Talente haben sich seitdem geändert – neu rechnen."
+        if measured:
+            head.append(measured)
+        else:
+            head.append("Schaden im Mittel: nicht gemessen" +
+                        (" – vor Companion 1.0.14 gerechnet." if run.get("legacy") else "."))
 
-        self.result_head.setText(head)
+        if run.get("fightText"):
+            head.append("Kampf: " + run["fightText"])
 
-        ep = record.get("ep") or {}
+        if run.get("replayOf"):
+            head.append("Wiederholung mit einer früheren Ausrüstung – steht nur hier, nicht im Spiel.")
+        elif history.is_current(run, store_rec):
+            if service.stale(req, run):
+                head.append("Steht im Spiel. Ausrüstung oder Talente haben sich seitdem geändert – neu rechnen.")
+            else:
+                head.append("Dieses Ergebnis steht im Spiel.")
+        else:
+            head.append("Älterer Lauf – im Spiel steht ein neuerer.")
 
-        se = record.get("se") or {}
+        self.result_head.setText("\n".join(head))
 
-        ref = record.get("ref") or ""
+        self._fill_weights(run, req)
+
+        self._fill_gear(run)
+
+        self._fill_talents(run)
+
+        self._fill_fight(run)
+
+        foot = ["Hinweis: " + w for w in run.get("warnings") or []]
+
+        foot += self._gear_notes
+
+        foot.append(f"Gerechnet mit wowsims/forever {run.get('wowsims', '')} (MIT).")
+
+        self.result_foot.setText("\n".join(foot))
+
+        self._update_buttons()
+
+    def _fill_weights(self, run: dict, req):
+
+        ep = run.get("ep") or {}
+
+        se = run.get("se") or {}
+
+        ref = run.get("ref") or ""
 
         for name, value in sorted(ep.items(), key=lambda kv: -abs(kv[1])):
 
@@ -842,39 +1148,171 @@ class SimPage(Page):
 
             self.weights.addTopLevelItem(item)
 
-        foot = []
+        note = []
 
-        mix = ratio_text(record.get("ratios"))
+        mix = ratio_text(run.get("ratios"))
 
         if mix:
-            foot.append(f"Gewichtet nach {mix}.")
+            note.append(f"Gewichtet nach {mix}.")
 
-        foot.append(
+        note.append(
             f"Gewicht = Gewinn je Punkt im Verhältnis zu 1 Punkt {stat_label(ref)}. "
             "Die Unsicherheit ist eine Standardabweichung; liegen zwei Werte näher "
             "beieinander, sagt der Sim nicht, welcher besser ist."
         )
 
-        bulk = record.get("bulk") or {}
+        bulk = run.get("bulk") or {}
 
         if bulk:
             clear = sum(1 for b in bulk.values()
                         if isinstance(b.get("se"), (int, float)) and abs(b.get("pct", 0)) > 2 * b["se"])
-            foot.append(
+            note.append(
                 f"Bulk-Sim: {len(bulk)} Gegenstände aus Taschen und Auktionshaus gemessen, "
                 f"{clear} davon mit messbarem Unterschied – mit Effekten und Setboni. "
                 "Das Ergebnis steht im Spiel im Tooltip."
             )
-        elif req and req.candidates:
-            foot.append(f"Das Addon hat {len(req.candidates)} Gegenstände zum Messen vorgeschlagen – "
+        elif req and req.candidates and not run.get("replayOf"):
+            note.append(f"Das Addon hat {len(req.candidates)} Gegenstände zum Messen vorgeschlagen – "
                         "beim nächsten Sim misst die Companion sie mit.")
 
-        for warning in record.get("warnings") or []:
-            foot.append("Hinweis: " + warning)
+        self.weights_note.setText("\n".join(note))
 
-        foot.append(f"Gerechnet mit wowsims/forever {record.get('wowsims', '')} (MIT).")
+    def _fill_gear(self, run: dict):
 
-        self.result_foot.setText("\n".join(foot))
+        english = 0
+
+        for row in run.get("gearRows") or []:
+
+            item_id = row.get("id")
+
+            german = self.data.names.get(item_id) if isinstance(item_id, int) else None
+
+            if row.get("known") is False:
+                name = f"Gegenstand {item_id} – kennt wowsims nicht, fehlte im Sim"
+            elif german:
+                name = german
+            elif row.get("name"):
+                name = row["name"] + (f" {row['suffixName']}" if row.get("suffixName") else "")
+                english += 1
+            else:
+                name = f"Gegenstand {item_id}"
+
+            if row.get("enchantName"):
+                enchant = row["enchantName"]
+            elif row.get("enchant"):
+                enchant = f"Nummer {row['enchant']} – kennt wowsims nicht"
+            elif run.get("legacy"):
+                enchant = "nicht gemerkt"
+            else:
+                enchant = "–"
+
+            item = QTreeWidgetItem([
+                history.SLOT_LABELS.get(row.get("slot"), row.get("slot") or "?"),
+                name,
+                str(row["ilvl"]) if isinstance(row.get("ilvl"), int) else "",
+                enchant,
+            ])
+
+            tip = [row.get("item") or f"Gegenstand {item_id}"]
+
+            if isinstance(row.get("quality"), int):
+                tip.append("Qualität: " + history.QUALITY.get(row["quality"], str(row["quality"])))
+
+            if german and row.get("name"):
+                tip.append("In wowsims: " + row["name"])
+
+            item.setToolTip(1, "\n".join(tip))
+
+            self.gear.addTopLevelItem(item)
+
+        if not self.gear.topLevelItemCount():
+            self.gear.addTopLevelItem(QTreeWidgetItem(["", "Keine Ausrüstung gemerkt.", "", ""]))
+
+        notes = []
+
+        if english:
+            notes.append(
+                f"{english} Name(n) auf Englisch aus der Datenbank von wowsims – deutsche Namen "
+                "kommen aus dem Bestand von WeintCodex, sobald der Gegenstand dort gesehen wurde."
+            )
+
+        if any(row.get("enchantName") for row in run.get("gearRows") or []):
+            notes.append("Verzauberungen heißen wie in wowsims (Englisch).")
+
+        if run.get("legacy"):
+            notes.append("Vor Companion 1.0.14 gerechnet: nur die Gegenstandsnummern sind gemerkt.")
+
+        self._gear_notes = notes
+
+    def _fill_talents(self, run: dict):
+
+        cls = catalog.CLASS_FILES.get(service.results.class_of(run), "")
+
+        string = run.get("talents") or ""
+
+        summary = run.get("talentText") or (catalog.tree_summary(cls, string) if cls else "")
+
+        lines = [summary or "Talente nicht gemerkt."]
+
+        if string:
+            lines.append(f"Talentcode (wowsims): {string}")
+
+        lines.append(
+            "Welche Talente das im Einzelnen sind, zeigt die Companion noch nicht – "
+            "dafür fehlen die deutschen Namen aus dem Spiel."
+        )
+
+        self.talents_text.setText("\n\n".join(lines))
+
+    def _fill_fight(self, run: dict):
+
+        lines = [f"Vorlage: {run.get('title', '?')}"]
+
+        if run.get("fightText"):
+            lines.append(f"Kampf: {run['fightText']}")
+        else:
+            lines.append("Kampf: wie die Vorlage (vor Companion 1.0.13 nicht gemerkt).")
+
+        lines.append(f"Durchläufe: {run.get('iterations', '?')}")
+
+        if run.get("race"):
+            lines.append(f"Volk: {run['race']}")
+
+        self.fight_text.setText("\n".join(lines))
+
+    def _replay_request(self):
+        """Die Anfrage mit Ausrüstung und Talenten des gewählten Laufs - oder None."""
+
+        import dataclasses
+
+        req = self._selected()
+
+        run = self._current_run()
+
+        if req is None or not run or not run.get("gearStrings") or not run.get("talentRanks"):
+            return None
+
+        ranks = {}
+
+        for k, v in run["talentRanks"].items():
+            try:
+                ranks[int(k)] = int(v)
+            except (TypeError, ValueError):
+                continue
+
+        return dataclasses.replace(req, gear=dict(run["gearStrings"]), talents=ranks, candidates=[],
+                                   unknown=[], fingerprint=run.get("fingerprint") or "")
+
+    def _replay(self):
+
+        req = self._replay_request()
+
+        run = self._current_run()
+
+        if req is None or self.run is not None:
+            return
+
+        self._launch(req, replay_of=run.get("replayOf") or run.get("id"))
 
     # --------------------------------------------------
 
@@ -897,6 +1335,32 @@ class SimPage(Page):
         for w in (self.template_box, self.kind_box, self.iterations_box, self.tree, self.custom):
             w.setEnabled(not running)
 
+        run = self._current_run() if hasattr(self, "runs") else None
+
+        replay = self._replay_request() if run else None
+
+        same = bool(run and req and not run.get("replayOf") and run.get("fingerprint") == req.fingerprint)
+
+        if run is None:
+            why = ""
+        elif run.get("legacy") or replay is None:
+            why = "Für diesen Lauf ist die Ausrüstung nicht vollständig gemerkt (vor Companion 1.0.14)."
+        elif same:
+            why = "Das ist deine angelegte Ausrüstung – dafür oben „Sim starten“."
+        elif replay.problems():
+            why = " ".join(replay.problems())
+        else:
+            why = ("Rechnet noch einmal mit Ausrüstung und Talenten dieses Laufs – mit Vorlage, Kampf und "
+                   "Durchläufen von oben. Das Ergebnis steht nur hier, nicht im Spiel.")
+
+        self.replay_button.setVisible(run is not None)
+
+        self.replay_button.setEnabled(not running and bool(run) and not same and replay is not None
+                                      and not run.get("legacy") and not replay.problems()
+                                      and self.template_box.count() > 0)
+
+        self.replay_button.setToolTip(why)
+
         if not running and req is not None and not ok:
 
             problems = req.problems()
@@ -913,11 +1377,21 @@ class SimPage(Page):
         if req is None or self.run is not None:
             return
 
+        self._launch(req)
+
+    def _launch(self, req, replay_of: str = ""):
+        """`replay_of`: Wiederholung eines Laufs aus dem Verlauf - geht nicht ans Addon."""
+
+        if self.run is not None:
+            return
+
         self.progress.setRange(0, 0)
 
         self.status.setText("")
 
         self._run_key = req.key
+
+        self._replaying = bool(replay_of)
 
         self.run = service.SimRun(
             req,
@@ -926,6 +1400,7 @@ class SimPage(Page):
             int(self.iterations_box.currentData()),
             getattr(self.manager.state, "addon_path", None),
             fight=self.custom_fight(),
+            replay_of=replay_of,
             status=self.simStatus.emit,
             progress=self.simProgress.emit,
             finished=self.simFinished.emit,
@@ -963,9 +1438,17 @@ class SimPage(Page):
 
             self.status.setText(error)
 
+        elif getattr(self, "_replaying", False):
+
+            self._remember(record)
+
+            self.status.setText("Fertig. Die Wiederholung steht nur hier im Verlauf, nicht im Spiel.")
+
         else:
 
             self.data.store[self._run_key] = record
+
+            self._remember(record)
 
             self.status.setText(
                 "Fertig. Im Spiel nach /reload unter WeintCodex sichtbar."
@@ -973,6 +1456,21 @@ class SimPage(Page):
                 else "Fertig, aber die Datei fürs Addon konnte nicht geschrieben werden."
             )
 
+        self._replaying = False
+
         self._update_buttons()
 
         self.refresh()
+
+    def _remember(self, record: dict):
+        """
+        Den neuen Lauf zeigen, ohne die Datei neu zu lesen: der Verlauf
+        liegt fertig auf der Platte, die Seite liest ihn beim nächsten
+        Laden ohnehin. Hier genügt der Eintrag aus dem Speicher.
+        """
+
+        runs = history.read(history.path_next_to()).get(self._run_key)
+
+        if runs:
+            self.data.runs[self._run_key] = runs
+            self._select_run = runs[0].get("id")
