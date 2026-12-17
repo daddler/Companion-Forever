@@ -2,15 +2,32 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
-## 1.1.0
+## 1.5.0
+
+Diese Neuerungen kamen am 17.12. kurz als „1.1.0“ heraus – unter einer
+Nummer, die es schon gab. Deshalb erscheinen sie jetzt gesammelt als 1.5.0.
 
 **Sim: verständliche Vorlagen.** Die Auswahl zeigt nicht mehr die internen
 Testnamen von wowsims („turret“, „aff_wrack“ …), sondern was eine Vorlage
-vorgibt: den Schwerpunkt, Begleiter oder Dämon und – wo es in wowsims
-nachzulesen ist – die Spielweise, etwa „Jäger · Treffsicherheit – ohne
-Begleiter, bleibt auf Distanz“. Gerechnet wird immer mit deinen Talenten
-aus dem Spiel; das steht unter der Auswahl, zusammen mit der Verteilung,
-für die die Vorlage gebaut ist.
+vorgibt: den Schwerpunkt, beim Hexenmeister den Dämon und – wo es in
+wowsims nachzulesen ist – die Spielweise, etwa „Jäger · Treffsicherheit –
+bleibt auf Distanz“. Gerechnet wird immer mit deinen Talenten aus dem
+Spiel; das steht unter der Auswahl. Für welche Talentverteilung wowsims
+die Vorlage gebaut hat, zeigt der Tooltip – neben deiner eigenen Skillung
+las sich diese Zahl wie deine.
+
+**Sim: Jäger mit Tier, Munition und Köcher.** Bisher rechnete die
+Treffsicherheits-Vorlage immer ohne Tier – auch für Jäger, die mit Tier
+spielen und „Einsamer Wolf“ nicht geskillt haben. Damit fehlte der Schaden
+des Tieres, und der Sim war deutlich zu niedrig (in einem nachgemessenen
+Beispiel rund 700 statt 830 Schaden pro Sekunde). Mit WeintCodex ab 1.1.23.0 kommt dein Tier
+aus dem Spiel, ebenso Munition und Köcher; die Tierherrschafts-Vorlage
+rechnet damit auch nicht mehr ohne Munition. Neben der Vorlage lässt sich
+das Tier selbst wählen („wie im Spiel“, „ohne“, „mit Katze“ …). Was wowsims
+nicht kennt – eine Munition, einen Köcher, eine Tierart –, rechnet der Sim
+ohne und sagt es. Tempo und Fähigkeiten des Tieres nennt das Spiel nicht;
+die kommen aus der Begleiter-Vorlage von wowsims, auch das steht dabei.
+Ältere Ergebnisse eines Jägers gelten nach dem Update einmal als veraltet.
 
 **Sim: eigener Kampf, zum Beispiel für Dungeons.** Neben „Schlachtzug“ und
 „Allein“ gibt es „Eigener Kampf“: Dauer, Zahl der Gegner, Stufe des Ziels,

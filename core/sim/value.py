@@ -1,6 +1,6 @@
 """
 Was ein angelegter Gegenstand nach den Gewichten eines Sims wert ist
-(1.1.0, Charakteransicht) - als Rechenweg, nicht nur als Zahl.
+(1.5.0, Charakteransicht) - als Rechenweg, nicht nur als Zahl.
 
 Dieselbe Rechnung wie im Addon (`modules/simresults.lua`, `SR.Score`):
 Summe aus Menge × Gewicht je Wert, Zufallssuffix wie wowsims

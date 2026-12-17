@@ -1,7 +1,7 @@
 """
 Der Kampf eines Sims: Dauer, Ziele, Stufe, Buffs, Verbrauchsgüter.
 
-Neu in 1.1.0 (Wunsch: "mehr individuelle Möglichkeiten in der Sparte
+Neu in 1.5.0 (Wunsch: "mehr individuelle Möglichkeiten in der Sparte
 Sim"). wowsims bringt nur zwei Arten von Kampf mit - die Vorlage für den
 Schlachtzug (Boss Stufe 63, 3 Minuten, voller Schlachtzug) und "allein"
 (Stufe 60, 60 s, ohne Gruppe). Vorlagen für Dungeons hat wowsims nicht;

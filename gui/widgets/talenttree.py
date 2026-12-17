@@ -1,5 +1,5 @@
 """
-Talentansicht der Sim-Seite (1.1.0): drei Bäume nebeneinander, wie das
+Talentansicht der Sim-Seite (1.5.0): drei Bäume nebeneinander, wie das
 Talentfenster des Spiels - vier Spalten, sieben Reihen, Pfeile zu den
 Voraussetzungen. Linksklick setzt einen Punkt, Rechtsklick nimmt einen.
 

@@ -82,7 +82,7 @@ TREE_LABELS = {
     "warrior": ["Waffen", "Furor", "Schutz"],
 }
 
-# 1.1.0 (Wunsch: "turret steht hier auch immer noch und man weiß nicht, was
+# 1.5.0 (Wunsch: "turret steht hier auch immer noch und man weiß nicht, was
 # das bedeuten soll"): die Namen der Vorlagen sind Testnamen von wowsims.
 # Gezeigt wird, was die Vorlage tatsächlich einstellt - Talentverteilung,
 # Begleiter, Dämon - und nur die Zusätze, deren Bedeutung in wowsims
@@ -102,7 +102,9 @@ EXTRA_LABELS = {
 PET_LABELS = {"Bat": "Fledermaus", "Wolf": "Wolf", "Cat": "Katze", "Boar": "Eber", "Raptor": "Raptor",
               "Owl": "Eule", "Spider": "Spinne", "Gorilla": "Gorilla", "WindSerpent": "Windnatter",
               "Scorpid": "Skorpid", "Turtle": "Schildkröte", "Bear": "Bär", "Crab": "Krebs",
-              "CarrionBird": "Aasvogel", "Hyena": "Hyäne", "Tallstrider": "Weitschreiter"}
+              "CarrionBird": "Aasvogel", "Hyena": "Hyäne", "Tallstrider": "Weitschreiter",
+              # 1.5.0: Namen der Familien wie im Forever-Client (Codex data/beasts.lua).
+              "BirdOfPrey": "Raubvogel", "Crocilisk": "Krokilisk", "Fox": "Fuchs"}
 DEMON_LABELS = {"Imp": "Wichtel", "Succubus": "Sukkubus", "Felhunter": "Teufelsjäger", "Voidwalker": "Leerwandler",
                 "Felguard": "Teufelswache"}
 
@@ -134,8 +136,9 @@ def extras(t: "Template") -> list[str]:
     out = []
     opts = _class_options(t.request)
     if t.spec == "SpecHunter":
-        pet = opts.get("petType")
-        out.append(f"mit {PET_LABELS.get(pet, pet)}" if pet and pet != "PetNone" else "ohne Begleiter")
+        # 1.5.0: das Tier steht nicht mehr im Namen - es kommt aus dem Spiel
+        # oder aus der Auswahl daneben (core/sim/hunter.py). Im Namen sah
+        # „ohne Begleiter“ aus, als rechne der Sim ohne dein Tier.
         out.append("bleibt auf Distanz")
     if opts.get("summon"):
         out.append(f"mit {DEMON_LABELS.get(opts['summon'], opts['summon'])}")
@@ -189,7 +192,7 @@ class Template:
     @property
     def title(self) -> str:
         """
-        "Jäger · Treffsicherheit – ohne Begleiter, bleibt auf Distanz".
+        "Jäger · Treffsicherheit – bleibt auf Distanz".
 
         Ohne die genaue Verteilung der Vorlage (Wunsch: „Mich irritiert die
         Auswahl, wenn man sich meine Skillung anschaut“): gerechnet wird mit

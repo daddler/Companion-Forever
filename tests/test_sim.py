@@ -323,7 +323,7 @@ def test_tanks_get_the_template_with_a_healing_model():
 
 
 def test_template_titles_say_what_the_template_sets():
-    """1.1.0: keine Testnamen von wowsims ("turret", "aff_wrack" ...) in der Auswahl."""
+    """1.5.0: keine Testnamen von wowsims ("turret", "aff_wrack" ...) in der Auswahl."""
 
     seen = {}
     for t in catalog.templates():
@@ -337,9 +337,9 @@ def test_template_titles_say_what_the_template_sets():
     assert all(len(v) == 1 for v in seen.values()), [v for v in seen.values() if len(v) > 1]
 
     pets = catalog.template("TestHunterPets__0__turret__Default__raid")
-    assert "mit Fledermaus" in pets.title and "bleibt auf Distanz" in pets.title
+    assert pets.title == "Jäger · Tierherrschaft – bleibt auf Distanz"          # kein Tier im Namen (1.5.0)
     mm = catalog.template("TestHunter__0__default__Default__raid")
-    assert mm.title == "Jäger · Treffsicherheit – ohne Begleiter, bleibt auf Distanz"
+    assert mm.title == "Jäger · Treffsicherheit – bleibt auf Distanz"     # Tier kommt aus dem Spiel (1.5.0)
     assert mm.built_for == "Treffsicherheit 46 · Überleben 5"
 
 
@@ -1063,7 +1063,7 @@ def test_page_lists_requests_shows_results_and_marks_stale():
     assert "neu rechnen" in page.result_head.text()
     assert ratio_text([0, 0, 0.6, 0, 1.15, 0]) == "Bedrohung × 0.6 + Tankgefahr (TMI) × 1.15"
 
-    # 1.1.0: Art des Kampfes - eigener Kampf zeigt die Felder, startet mit den
+    # 1.5.0: Art des Kampfes - eigener Kampf zeigt die Felder, startet mit den
     # Werten der Vorlage und gibt sie an den Sim weiter.
     assert page.fight_line.text().startswith("Kampf: 3 min")
     assert "\nVorlage: " + template.title in page.fight_line.text()
@@ -1158,7 +1158,7 @@ def test_page_shows_the_history_with_gear_and_replays_older_runs():
     assert page.gear.topLevelItem(0).text(3) == "Glanz"
     assert not page.replay_button.isEnabled()                            # angelegte Ausrüstung
 
-    # 1.1.0: Charakteransicht - das Spiel vor dem Bestand vor wowsims, Wert mit Rechenweg
+    # 1.5.0: Charakteransicht - das Spiel vor dem Bestand vor wowsims, Wert mit Rechenweg
     from gui.theme.wow_colors import QUALITY_COLORS
 
     assert page.views.currentIndex() == 4                                # erste Ansicht
@@ -1186,7 +1186,7 @@ def test_page_shows_the_history_with_gear_and_replays_older_runs():
     assert replay.candidates == []
 
     page.runs.setCurrentItem(page.runs.topLevelItem(2))
-    assert "vor Companion 1.1.0" in page.result_head.text()
+    assert "vor Companion 1.5.0" in page.result_head.text()
     assert page.gear.topLevelItem(0).text(3) == "nicht gemerkt"
     assert not page.replay_button.isEnabled()
 
@@ -1287,3 +1287,177 @@ def test_page_shows_talents_and_sims_with_changed_ones():
     assert "weniger Schaden" in compare_line({"metrics": {"dps": {"avg": 700.0, "se": 1.0}}},
                                              {"metrics": {"dps": {"avg": 834.0, "se": 1.0}}})
     assert compare_line({"metrics": {}}, {"metrics": {"dps": {"avg": 1.0}}}) == ""   # nicht gemessen, keine 0
+
+
+# --------------------------------------------------
+# 1.5.0: Begleiter, Munition und Köcher des Jägers
+# --------------------------------------------------
+
+MM = "TestHunter__0__default__Default__raid"
+PETS = "TestHunterPets__0__turret__Default__raid"
+
+
+def hunter_request(template, hunter, lone_wolf: bool | None = None):
+    from core.sim import talents as T
+
+    ranks = ranks_of(template)
+    if lone_wolf is not None:
+        for tree in T.trees("hunter"):
+            for t in tree:
+                if t.english == "Lone Wolf":
+                    if lone_wolf:
+                        ranks[t.definition] = 1
+                    else:
+                        ranks.pop(t.definition, None)
+    return request_for(template, class_token="HUNTER", talents=ranks, hunter=hunter)
+
+
+def hunter_options(built):
+    return built.request.player.hunter.options.class_options
+
+
+def test_hunter_info_is_read_but_only_what_the_game_answered():
+
+    reqs = parse_requests(saved(**{"class": "HUNTER", "hunter": {
+        "pet": {"f": "Cat", "n": "Katze", "away": True}, "ammo": 18042, "ammoN": "Pfeil mit Thoriumspitze",
+        "quiver": False}}))
+    h = reqs.characters[0].hunter
+    assert h["pet"] == {"family": "Cat", "name": "Katze", "away": True}
+    assert h["ammo"] == 18042 and h["ammoName"] == "Pfeil mit Thoriumspitze"
+    assert h["quiver"] is False and "quiverName" not in h            # leer ist nicht unbekannt
+
+    h = parse_requests(saved(**{"class": "HUNTER", "hunter": {}})).characters[0].hunter
+    assert h == {"pet": None, "ammo": None, "quiver": None}          # nichts beantwortet: unbekannt
+    assert parse_requests(saved()).characters[0].hunter is None       # älteres Addon / kein Jäger
+
+
+def test_hunter_pet_ammo_and_quiver_come_from_the_game():
+
+    from core.sim.pb import hunter_pb2
+
+    O = hunter_pb2.HunterOptions
+    template = catalog.template(MM)
+    assert catalog._class_options(template.request).get("petType") in (None, "PetNone")
+
+    # Tier draußen, ohne Einsamer Wolf: die Katze kommt in die Vorlage ohne Tier.
+    game = {"pet": {"family": "Cat", "name": "Katze", "away": False}, "ammo": 18042, "quiver": 18714,
+            "ammoName": "Pfeil mit Thoriumspitze"}
+    built = sim_build.build(hunter_request(template, game, lone_wolf=False), template, fake_db(), 100)
+    opts = hunter_options(built)
+    assert opts.pet_type == O.Cat and opts.pet_uptime == 1
+    assert opts.ammo == O.ThoriumHeadedArrow and opts.quiver_bonus == O.AncientSinewWrappedLamina
+    assert built.hunter["pet"] == "Cat"
+    assert "mit Katze (wie im Spiel)" in built.hunter["text"]
+    assert "Begleiter-Vorlage von wowsims" in built.hunter["text"]  # Tempo nicht aus dem Spiel
+    assert "Munition: Pfeil mit Thoriumspitze" in built.hunter["text"]
+
+    # Kein Tier draußen, aber Einsamer Wolf: ohne Tier.
+    away = dict(game, pet={"family": "Cat", "name": "Katze", "away": True})
+    built = sim_build.build(hunter_request(template, away, lone_wolf=True), template, fake_db(), 100)
+    assert hunter_options(built).pet_type == O.PetNone and "Einsamer Wolf" in built.hunter["text"]
+    # ... ohne Einsamer Wolf: das zuletzt gesehene.
+    built = sim_build.build(hunter_request(template, away, lone_wolf=False), template, fake_db(), 100)
+    assert hunter_options(built).pet_type == O.Cat and "zuletzt im Spiel gesehen" in built.hunter["text"]
+
+    # Unbekannte Tierart, Munition und Köcher: gemeldet, nicht ersetzt.
+    odd = {"pet": {"family": "", "name": "Drache", "away": False}, "ammo": 11284, "quiver": 4500}
+    built = sim_build.build(hunter_request(template, odd, lone_wolf=False), template, fake_db(), 100)
+    opts = hunter_options(built)
+    assert opts.pet_type == O.PetNone and opts.ammo == O.AmmoNone and opts.quiver_bonus == O.QuiverNone
+    assert any("„Drache“ kennt wowsims nicht" in w for w in built.warnings)
+    assert any("Gegenstand 11284" in w for w in built.warnings)
+    assert any("Gegenstand 4500" in w for w in built.warnings)
+
+    # Leerer Munitionsplatz ist keine Munition, keine Angabe lässt die Vorlage stehen.
+    built = sim_build.build(hunter_request(template, {"pet": None, "ammo": False, "quiver": None}, lone_wolf=False),
+                            template, fake_db(), 100)
+    opts = hunter_options(built)
+    assert opts.ammo == O.AmmoNone and opts.quiver_bonus == O.AncientSinewWrappedLamina
+    assert "Munition: keine angelegt" in built.hunter["text"]
+    assert "im Spiel noch kein Tier gesehen" in built.hunter["text"]
+
+    # Älteres Addon: alles wie die Vorlage, und das steht dabei.
+    built = sim_build.build(hunter_request(template, None), template, fake_db(), 100)
+    assert hunter_options(built).ammo == O.ThoriumHeadedArrow
+    assert "WeintCodex ab 1.1.23.0" in built.hunter["text"]
+
+    # Selbst gewählt schlägt das Spiel.
+    built = sim_build.build(hunter_request(template, game, lone_wolf=False), template, fake_db(), 100, pet="none")
+    assert hunter_options(built).pet_type == O.PetNone and "keiner (selbst gewählt)" in built.hunter["text"]
+    built = sim_build.build(hunter_request(template, game, lone_wolf=False), template, fake_db(), 100, pet="Wolf")
+    assert hunter_options(built).pet_type == O.Wolf and "mit Wolf (selbst gewählt)" in built.hunter["text"]
+
+    # Begleiter-Vorlage: Munition aus dem Spiel, ihr eigenes Tempo bleibt.
+    pets = catalog.template(PETS)
+    built = sim_build.build(hunter_request(pets, game, lone_wolf=False), pets, fake_db(), 100)
+    opts = hunter_options(built)
+    assert opts.pet_type == O.Cat and opts.ammo == O.ThoriumHeadedArrow
+    assert "Begleiter-Vorlage von wowsims" not in built.hunter["text"]
+
+    # Andere Klassen bleiben unberührt.
+    ret = catalog.template(RET)
+    assert sim_build.build(request_for(ret), ret, fake_db(), 100).hunter is None
+
+
+def test_hunter_choice_is_remembered_in_the_history(tmp_path):
+
+    template = catalog.template(MM)
+    game = {"pet": {"family": "Cat", "name": "Katze", "away": False}, "ammo": 18042, "quiver": False}
+    req = hunter_request(template, game, lone_wolf=False)
+    (tmp_path / "addon" / "data").mkdir(parents=True)
+    done = {}
+    run = service.SimRun(req, MM, False, 1000, tmp_path / "addon", pet="game",
+                         finished=lambda rec, err: done.update(rec=rec, err=err),
+                         server_factory=lambda: FakeServer(), store_path=tmp_path / "sim_results.json",
+                         installer=lambda progress=None: None)
+    run.run()
+    assert done["err"] == ""
+    assert done["rec"]["hunter"]["pet"] == "Cat"
+    from core.sim import history
+
+    item = history.read(history.path_next_to(tmp_path / "sim_results.json"))["Testa-Realm"][0]
+    assert "mit Katze (wie im Spiel)" in item["hunter"]["text"]
+
+
+def test_page_offers_the_pet_only_to_hunters_and_says_what_it_uses():
+
+    import os
+    import types
+
+    pytest.importorskip("PySide6")
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+
+    from gui.theme.theme_manager import init_theme
+
+    try:
+        init_theme(types.SimpleNamespace(data={}, save=lambda: None))
+    except Exception:
+        pass
+
+    from gui.pages.sim import SimPage
+
+    template = catalog.template(MM)
+    game = {"pet": {"family": "Cat", "name": "Katze", "away": False}, "ammo": 18042, "quiver": False,
+            "ammoName": "Pfeil mit Thoriumspitze"}
+    req = hunter_request(template, game, lone_wolf=False)
+    page = SimPage(types.SimpleNamespace(state=types.SimpleNamespace(wow_path="/wow", addon_path=None)))
+    page._on_loaded(service.SimOverview([req], {}))
+    page._update_buttons()
+
+    assert not page.pet_box.isHidden()
+    assert "Begleiter: mit Katze (wie im Spiel)" in page.fight_line.text()
+    assert "Munition: Pfeil mit Thoriumspitze" in page.fight_line.text()
+    assert "Köcher: keine angelegt" in page.fight_line.text()
+    page.pet_box.setCurrentIndex(page.pet_box.findData("none"))
+    assert "Begleiter: keiner (selbst gewählt)" in page.fight_line.text()
+
+    ret = catalog.template(RET)
+    page._on_loaded(service.SimOverview([request_for(ret)], {}))
+    page._update_buttons()
+    assert page.pet_box.isHidden()
+    assert "Begleiter:" not in page.fight_line.text()

@@ -101,7 +101,7 @@ def talents(wowsims: Path) -> dict:
             {
                 "name": tree["name"],
                 "talents": [[t["definitionId"], t["maxPoints"]] for t in tree["talents"]],
-                # 1.1.0: Lage im Baum für die Talentansicht, parallel zu
+                # 1.5.0: Lage im Baum für die Talentansicht, parallel zu
                 # "talents": [Reihe, Spalte, Index der Voraussetzung oder -1,
                 # Zauber, englischer Name]. Deutsch nennt nur das Spiel.
                 "layout": [_layout(tree["talents"], t) for t in tree["talents"]],

@@ -1,5 +1,5 @@
 """
-Talentbäume zum Ansehen und Ändern (1.1.0) - ohne Qt.
+Talentbäume zum Ansehen und Ändern (1.5.0) - ohne Qt.
 
 Die Bäume (Lage, Höchstrang, Voraussetzung) kommen aus wowsims/forever
 (resources/wowsims/talents.json, "layout", erzeugt von

@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 
 from core.sim import catalog, history, service, wowsims
 from core.sim import fight as sim_fight
+from core.sim import hunter as sim_hunter
 from core.sim.requests import SIM_LEVEL
 from gui.controllers.saved_loader import SavedDataLoader
 from gui.pages._page import Page
@@ -335,7 +336,8 @@ class SimPage(Page):
         self.template_box = QComboBox()
 
         self.template_box.setToolTip(
-            "Die Vorlage von wowsims gibt Rotation, Begleiter bzw. Dämon und Kampf vor. "
+            "Die Vorlage von wowsims gibt Rotation und Kampf vor, beim Hexenmeister auch den Dämon; "
+            "den Begleiter des Jägers wählst du daneben. "
             "Gerechnet wird immer mit deinen Talenten aus dem Spiel – die Zahlen nennen die "
             "Talente, für die die Vorlage gebaut ist; die ähnlichste ist vorgewählt."
         )
@@ -345,7 +347,7 @@ class SimPage(Page):
         line.addWidget(self.template_box, 1)
 
         #
-        # 1.1.0: Art des Kampfes. wowsims hat Vorlagen für Schlachtzug und
+        # 1.5.0: Art des Kampfes. wowsims hat Vorlagen für Schlachtzug und
         # "allein", keine für Dungeons - dafür lässt sich der Kampf selbst
         # einstellen (core/sim/fight.py).
         #
@@ -364,6 +366,27 @@ class SimPage(Page):
         self.kind_box.currentIndexChanged.connect(lambda *_: self._on_kind())
 
         line.addWidget(self.kind_box)
+
+        #
+        # 1.5.0: Begleiter des Jägers - wie im Spiel (Codex ab 1.1.23.0),
+        # ohne oder ein Tier zum Ausprobieren. Nur für Jäger sichtbar.
+        #
+        self.pet_box = QComboBox()
+
+        for label, key in sim_hunter.pet_choices():
+            self.pet_box.addItem(label, key)
+
+        self.pet_box.setToolTip(
+            "Wie im Spiel: das Tier, das WeintCodex zuletzt draußen gesehen hat. Ist keines draußen "
+            "und „Einsamer Wolf“ geskillt, ohne Tier.\nOder ein Tier zum Ausprobieren – Tempo und "
+            "Fähigkeiten des Tieres kommen dann aus der Begleiter-Vorlage von wowsims."
+        )
+
+        self.pet_box.currentIndexChanged.connect(lambda *_: self._show_fight())
+
+        self.pet_box.setVisible(False)
+
+        line.addWidget(self.pet_box)
 
         self.iterations_box = QComboBox()
 
@@ -427,7 +450,7 @@ class SimPage(Page):
         column.addWidget(controls)
 
         #
-        # Ergebnisse: links jeder Lauf, rechts der gewählte (1.1.0)
+        # Ergebnisse: links jeder Lauf, rechts der gewählte (1.5.0)
         #
 
         result = Card()
@@ -483,7 +506,7 @@ class SimPage(Page):
 
         right.addWidget(self.result_head)
 
-        # Wert = Index im Stapel; die Charakteransicht (1.1.0) liegt hinten,
+        # Wert = Index im Stapel; die Charakteransicht (1.5.0) liegt hinten,
         # steht aber vorn und ist die erste Ansicht.
         self.view_switch = SegmentedControl([
             ("Charakter", 4), ("Statgewichte", 0), ("Liste", 1), ("Talente", 2), ("Kampf", 3),
@@ -550,7 +573,7 @@ class SimPage(Page):
 
         self.views.addWidget(self.gear)
 
-        # 1.1.0: Talente zum Ansehen und Ändern (gui/widgets/talenttree.py).
+        # 1.5.0: Talente zum Ansehen und Ändern (gui/widgets/talenttree.py).
         tbox = QWidget()
         tcol = QVBoxLayout(tbox)
         tcol.setContentsMargins(0, 4, 0, 0)
@@ -604,7 +627,7 @@ class SimPage(Page):
         column.addWidget(result, 4)
 
         #
-        # Seit 1.1.0 rollt die Seite: die Charakteransicht braucht die
+        # Seit 1.5.0 rollt die Seite: die Charakteransicht braucht die
         # Höhe von acht Plätzen und den Waffen darunter.
         #
 
@@ -841,9 +864,31 @@ class SimPage(Page):
         lines = ["Kampf: " + sim_fight.describe(f), "Vorlage: " + t.title]
         if req is not None and req.talents is not None:
             mine = catalog.tree_summary(t.cls, catalog.talent_string(t.cls, req.talents).string)
-            lines.append(f"Gerechnet wird mit deinen Talenten ({mine}); die Vorlage gibt nur Drehung, "
-                         f"Begleiter und Kampf vor – gebaut ist sie für {t.built_for}.")
+            gives = "Drehung und Kampf" if t.cls == "hunter" else "Drehung, Begleiter und Kampf"
+            lines.append(f"Gerechnet wird mit deinen Talenten ({mine}); die Vorlage gibt nur {gives} "
+                         f"vor – gebaut ist sie für {t.built_for}.")
+        if req is not None and t.cls == "hunter":
+            lines.append(self._hunter_preview(t, req))
         self.fight_line.setText("\n".join(lines))
+
+    def _pet_choice(self) -> str:
+
+        return self.pet_box.currentData() or sim_hunter.GAME
+
+    def _hunter_preview(self, t, req) -> str:
+        """Was beim Jäger statt der Vorlage aus dem Spiel kommt - ohne etwas zu rechnen."""
+
+        from google.protobuf import json_format
+
+        from core.sim.pb import hunter_pb2
+
+        opts = hunter_pb2.HunterOptions()
+
+        json_format.ParseDict(catalog._class_options(t.request), opts, ignore_unknown_fields=True)
+
+        applied = sim_hunter.apply(opts, req.hunter, req.talents, self._pet_choice())
+
+        return " · ".join(applied.lines)
 
     # --------------------------------------------------
 
@@ -1143,7 +1188,7 @@ class SimPage(Page):
 
             if not dps:
                 tip.append("Schaden im Mittel nicht gemessen" +
-                           (" (vor 1.1.0 gerechnet)." if run.get("legacy") else "."))
+                           (" (vor 1.5.0 gerechnet)." if run.get("legacy") else "."))
 
             if history.is_current(run, store_rec):
 
@@ -1207,7 +1252,7 @@ class SimPage(Page):
             head.append(measured)
         else:
             head.append("Schaden im Mittel: nicht gemessen" +
-                        (" – vor Companion 1.1.0 gerechnet." if run.get("legacy") else "."))
+                        (" – vor Companion 1.5.0 gerechnet." if run.get("legacy") else "."))
 
         if run.get("fightText"):
             head.append("Kampf: " + run["fightText"])
@@ -1398,7 +1443,7 @@ class SimPage(Page):
             notes.append(f"{enchant_english} Verzauberung(en) heißen wie in wowsims (Englisch).")
 
         if run.get("legacy"):
-            notes.append("Vor Companion 1.1.0 gerechnet: nur die Gegenstandsnummern sind gemerkt.")
+            notes.append("Vor Companion 1.5.0 gerechnet: nur die Gegenstandsnummern sind gemerkt.")
 
         self._gear_notes = notes
 
@@ -1545,7 +1590,7 @@ class SimPage(Page):
             foot.append("Setboni: " + ", ".join(stats["sets"]) + " (Namen aus wowsims)")
 
         if run and not stats:
-            foot.append("Werte des Charakters: für diesen Lauf nicht gerechnet (vor Companion 1.1.0).")
+            foot.append("Werte des Charakters: für diesen Lauf nicht gerechnet (vor Companion 1.5.0).")
         elif stats:
             foot.append("Werte wie wowsims sie rechnet – „im Kampf“ mit Buffs und Verbrauchsgütern dieses Kampfs. "
                         "Prozente rechnet wowsims nur im Kampf.")
@@ -1575,7 +1620,7 @@ class SimPage(Page):
                 except (TypeError, ValueError):
                     continue
             if not ranks and string and cls:
-                # Vor 1.1.0 nur der Talentcode gemerkt: daraus zurück.
+                # Vor 1.5.0 nur der Talentcode gemerkt: daraus zurück.
                 from core.sim import talents as sim_talents
 
                 ranks = sim_talents.ranks_of(cls, catalog._digits(cls, string))
@@ -1687,9 +1732,16 @@ class SimPage(Page):
         if run.get("fightText"):
             lines.append(f"Kampf: {run['fightText']}")
         else:
-            lines.append("Kampf: wie die Vorlage (vor Companion 1.1.0 nicht gemerkt).")
+            lines.append("Kampf: wie die Vorlage (vor Companion 1.5.0 nicht gemerkt).")
 
         lines.append(f"Durchläufe: {run.get('iterations', '?')}")
+
+        hunter = run.get("hunter") or {}
+
+        if hunter.get("text"):
+            lines.append(hunter["text"])
+        elif (run.get("class") or "").upper() == "HUNTER":
+            lines.append("Begleiter, Munition und Köcher: wie die Vorlage (vor Companion 1.5.0 nicht gemerkt).")
 
         if run.get("race"):
             lines.append(f"Volk: {run['race']}")
@@ -1748,8 +1800,10 @@ class SimPage(Page):
 
         self.start_button.setEnabled(ok and self.template_box.count() > 0)
 
-        for w in (self.template_box, self.kind_box, self.iterations_box, self.tree, self.custom):
+        for w in (self.template_box, self.kind_box, self.pet_box, self.iterations_box, self.tree, self.custom):
             w.setEnabled(not running)
+
+        self.pet_box.setVisible(bool(req and req.class_token.upper() == "HUNTER"))
 
         run = self._current_run() if hasattr(self, "runs") else None
 
@@ -1760,7 +1814,7 @@ class SimPage(Page):
         if run is None:
             why = ""
         elif run.get("legacy") or replay is None:
-            why = "Für diesen Lauf ist die Ausrüstung nicht vollständig gemerkt (vor Companion 1.1.0)."
+            why = "Für diesen Lauf ist die Ausrüstung nicht vollständig gemerkt (vor Companion 1.5.0)."
         elif same:
             why = "Das ist deine angelegte Ausrüstung – dafür oben „Sim starten“."
         elif replay.problems():
@@ -1820,6 +1874,7 @@ class SimPage(Page):
             fight=self.custom_fight(),
             replay_of=replay_of,
             label=label,
+            pet=self._pet_choice() if req.class_token.upper() == "HUNTER" else sim_hunter.GAME,
             status=self.simStatus.emit,
             progress=self.simProgress.emit,
             finished=self.simFinished.emit,

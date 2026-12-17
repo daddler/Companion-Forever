@@ -65,15 +65,21 @@ class SimRequest:
     # [{"item": Itemstring, "slot": Platz, "clear": Platz oder ""}]
     candidates: list = field(default_factory=list)
 
-    # 1.1.0 (Addon ab 1.1.22.0): was das Spiel über die angelegten
+    # 1.5.0 (Addon ab 1.1.22.0): was das Spiel über die angelegten
     # Gegenstände sagt - {Platz: {"name", "quality", "ilvl", "enchant"}},
     # nur Angaben, die der Client beantwortet hat. Nur zum Anzeigen.
     items: dict = field(default_factory=dict)
 
-    # 1.1.0 (Addon ab 1.1.22.0): Namen und Beschreibungen aller Talente der
+    # 1.5.0 (Addon ab 1.1.22.0): Namen und Beschreibungen aller Talente der
     # Klasse, wie das Spiel sie nennt - {definitionID: {"name", "text"}}.
     # Nur zum Anzeigen (Talentansicht), fehlt bei älteren Anfragen.
     talent_info: dict = field(default_factory=dict)
+
+    # 1.5.0 (Addon ab 1.1.23.0, nur Jäger): Tier, Munition, Köcher aus dem
+    # Spiel - {"pet": {"family", "name", "away"} oder None, "ammo": Nummer,
+    # False (leer) oder None (unbekannt), "quiver": ebenso, "ammoName",
+    # "quiverName"}. None: das Addon hat nichts genannt (älter oder kein Jäger).
+    hunter: dict | None = None
 
     @property
     def name(self) -> str:
@@ -142,6 +148,28 @@ def _int(value):
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _hunter(raw) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    out = {"pet": None, "ammo": None, "quiver": None}
+    pet = raw.get("pet")
+    if isinstance(pet, dict):
+        family = pet.get("f") if isinstance(pet.get("f"), str) else ""
+        name = pet.get("n") if isinstance(pet.get("n"), str) else ""
+        if family or name:
+            out["pet"] = {"family": family, "name": name, "away": pet.get("away") is True}
+    for key in ("ammo", "quiver"):
+        value = raw.get(key)
+        if value is False:
+            out[key] = False
+        elif _int(value) is not None and _int(value) > 0:
+            out[key] = _int(value)
+        name = raw.get(key + "N")
+        if isinstance(name, str) and name:
+            out[key + "Name"] = name
+    return out
 
 
 def parse_requests(saved) -> SimRequests:
@@ -214,6 +242,7 @@ def parse_requests(saved) -> SimRequests:
                         entry["text"] = info["d"]
                     if entry:
                         req.talent_info[d] = entry
+            req.hunter = _hunter(raw.get("hunter"))
             for c in _list(raw.get("candidates")):
                 if isinstance(c, dict) and isinstance(c.get("item"), str) and isinstance(c.get("slot"), str):
                     req.candidates.append({"item": c["item"], "slot": c["slot"],

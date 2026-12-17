@@ -45,7 +45,8 @@ class SimRun:
 
     def __init__(self, request, template_id: str | None, solo: bool, iterations: int, addon_path,
                  status=None, progress=None, finished=None, server_factory=None, store_path=None,
-                 installer=None, items_path=None, fight=None, replay_of: str = "", label: str = ""):
+                 installer=None, items_path=None, fight=None, replay_of: str = "", label: str = "",
+                 pet: str = "game"):
         self.request = request
         self.template_id = template_id
         self.solo = solo
@@ -65,15 +66,17 @@ class SimRun:
         self._items_path = items_path
         self._installer = installer or wowsims.install
         self._cancel = threading.Event()
-        # 1.1.0: eigener Kampf (core/sim/fight.Fight) oder None = wie die Vorlage.
+        # 1.5.0: eigener Kampf (core/sim/fight.Fight) oder None = wie die Vorlage.
         self.fight = fight
-        # 1.1.0: Wiederholung eines Laufs aus dem Verlauf (dessen Kennung).
+        # 1.5.0: Wiederholung eines Laufs aus dem Verlauf (dessen Kennung).
         # Gerechnet wird mit der damaligen Ausrüstung und den damaligen
         # Talenten; das Ergebnis geht nur in den Verlauf, nie an das Addon -
         # dort muss das Ergebnis zur angelegten Ausrüstung passen.
         self.replay_of = replay_of
-        # 1.1.0: Name des Laufs im Verlauf, z. B. "Eigene Talente" (nur mit replay_of).
+        # 1.5.0: Name des Laufs im Verlauf, z. B. "Eigene Talente" (nur mit replay_of).
         self.label = label
+        # 1.5.0: Begleiter des Jägers - "game", "none" oder ein PetType (core/sim/hunter.py).
+        self.pet = pet or "game"
         self._history_path = history.path_next_to(store_path) if store_path is not None else None
 
     def cancel(self):
@@ -127,7 +130,7 @@ class SimRun:
                 leftover = {}
             db = sim_build.ItemDatabase.from_json(main, leftover)
 
-            built = sim_build.build(self.request, template, db, self.iterations, fight=self.fight)
+            built = sim_build.build(self.request, template, db, self.iterations, fight=self.fight, pet=self.pet)
             self._status(f"Rechne {template.title} mit {self.iterations} Durchläufen …")
             result = server.stat_weights(built.request, on_progress=self._progress, cancelled=self._cancel.is_set)
 
@@ -156,12 +159,12 @@ class SimRun:
                             bulk_note = f"Bulk-Sim fehlgeschlagen: {exc}"
 
             #
-            # 1.1.0: derselbe Kampf einmal ohne Gewichte - für Schaden,
+            # 1.5.0: derselbe Kampf einmal ohne Gewichte - für Schaden,
             # Heilung und Bedrohung im Mittel. Scheitert er, fehlen sie im
             # Verlauf (unbekannt, nie 0); die Gewichte bleiben gültig.
             #
             #
-            # 1.1.0: die Werte des Charakters, wie wowsims sie rechnet -
+            # 1.5.0: die Werte des Charakters, wie wowsims sie rechnet -
             # für die Charakteransicht. Scheitert das, fehlen sie.
             #
             stats = {}
@@ -201,7 +204,7 @@ class SimRun:
             return item
 
         store = results.load_store(self._store_path)
-        # Das bisherige Ergebnis von vor 1.1.0 verschwände sonst mit dem neuen.
+        # Das bisherige Ergebnis von vor 1.5.0 verschwände sonst mit dem neuen.
         old = store.get(self.request.key)
         runs = history.read(self._history_path).get(self.request.key, [])
         if old and not any(e.get("at") == old.get("at") and e.get("fingerprint") == old.get("fingerprint") for e in runs):
@@ -243,11 +246,11 @@ class SimOverview:
         self.characters = list(characters or [])
         self.store = dict(store or {})
         self.error = error
-        # 1.1.0: Verlauf je Charakter (core/sim/history.load) und deutsche
+        # 1.5.0: Verlauf je Charakter (core/sim/history.load) und deutsche
         # Gegenstandsnamen aus dem Bestand von WeintCodex (Nummer -> Name).
         self.runs = dict(runs if runs is not None else history.load(self.store, _NO_FILE))
         self.names = dict(names or {})
-        # 1.1.0: Werte der Gegenstände (core/sim/items.py) für den Rechenweg je Platz.
+        # 1.5.0: Werte der Gegenstände (core/sim/items.py) für den Rechenweg je Platz.
         self.items = dict(items or {})
 
     def get(self, key: str):

@@ -159,7 +159,7 @@ Linux/Windows/AppImage build commands.
 | WCIMPORT-Protokoll (Bot-Slash-Commands → Addon) | `docs/wcimport-protocol.md` |
 | Charakterzuordnung, raid-roster, WeintAdmin-Backup | `docs/character-links-and-admin-bridge.md` |
 | Eigene Töne für „Raus da!“ (`WeintCodex_Sounds`, Seite Töne) | `docs/custom-sounds-bridge.md` |
-| Sim-Anfrage und Sim-Ergebnis (`WeintCodex_SavedData.sim`, `data/companion_sim.lua`, wowsims; Seite „Sim“ `gui/pages/sim.py`, Ablauf `core/sim/`, Vorlagen `scripts/import_wowsims.py`) | `docs/sim-bridge.md` |
+| Sim-Anfrage und Sim-Ergebnis (`WeintCodex_SavedData.sim`, `data/companion_sim.lua`, wowsims; Seite „Sim“ `gui/pages/sim.py`, Ablauf `core/sim/`, Jäger `core/sim/hunter.py`, Vorlagen `scripts/import_wowsims.py`) | `docs/sim-bridge.md` |
 | Academy/Rotationshelfer lokale Nachrichten | `docs/academy-and-practice-bridge.md` |
 | Companion-Token/Auth, 401-Regel | `docs/companion-auth.md` |
 

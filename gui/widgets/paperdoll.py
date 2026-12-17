@@ -1,5 +1,5 @@
 """
-Die Charakteransicht der Sim-Seite (1.1.0): die Ausrüstungsplätze um
+Die Charakteransicht der Sim-Seite (1.5.0): die Ausrüstungsplätze um
 den Charakter, angeordnet wie im Charakterfenster des Spiels - links
 Kopf bis Handgelenke, rechts Hände bis Schmuck, unten die Waffen.
 

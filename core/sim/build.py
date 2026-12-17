@@ -97,6 +97,8 @@ class Built:
 
     fight: object = None                # core/sim/fight.Fight, wenn eigener Kampf
 
+    hunter: dict | None = None          # 1.5.0: {"pet", "text"} - womit der Jäger gerechnet wurde
+
 
 def parse_item_string(text: str) -> tuple[int, int, int] | None:
     """"item:19019:1900:..." -> (id, enchant, suffix). Feld 8 ist das Zufallssuffix."""
@@ -118,8 +120,12 @@ def parse_item_string(text: str) -> tuple[int, int, int] | None:
 
 
 def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, seed: int = 101,
-          fight=None) -> Built:
-    """`fight` (core/sim/fight.Fight): eigener Kampf statt dem der Vorlage (1.1.0)."""
+          fight=None, pet: str = "game") -> Built:
+    """
+    `fight` (core/sim/fight.Fight): eigener Kampf statt dem der Vorlage (1.5.0).
+    `pet` (1.5.0, nur Jäger): "game" = Tier wie im Spiel, "none" oder ein
+    PetType von wowsims (core/sim/hunter.py).
+    """
     out = Built(template=template)
 
     cls = template.cls
@@ -207,7 +213,16 @@ def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, se
     for se in db.spell_effects:
         json_format.ParseDict(se, sdb.spell_effects.add(), ignore_unknown_fields=True)
 
-    # 1.1.0: eigener Kampf - vor dem Kopieren in den Schlachtzug der Heiler.
+    # 1.5.0: Tier, Munition und Köcher des Jägers aus dem Spiel.
+    if cls == "hunter":
+        from core.sim import hunter as sim_hunter
+
+        applied = sim_hunter.apply(player.hunter.options.class_options, getattr(req, "hunter", None),
+                                   req.talents, pet or sim_hunter.GAME)
+        out.warnings.extend(applied.warnings)
+        out.hunter = applied.as_dict()
+
+    # 1.5.0: eigener Kampf - vor dem Kopieren in den Schlachtzug der Heiler.
     if fight is not None:
         from core.sim import fight as sim_fight
 
@@ -228,7 +243,7 @@ def raid_request(built: Built):
     """
     Dieselbe Rechnung als einfacher Sim (RaidSimRequest): ein Durchgang
     mit allen Durchläufen, ohne Gewichte. Für die Durchschnittswerte im
-    Verlauf (1.1.0) und als Grundlage des Bulk-Sims.
+    Verlauf (1.5.0) und als Grundlage des Bulk-Sims.
     """
 
     sw = built.request

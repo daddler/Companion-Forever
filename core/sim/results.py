@@ -183,7 +183,7 @@ def record(req, built, summary: dict, iterations: int) -> dict:
         "at": int(time.time()),
         "template": t.id,
         "title": f"{t.title} ({kind})",
-        # 1.1.0: womit gerechnet wurde - Dauer, Ziele, Stufe, Buffs.
+        # 1.5.0: womit gerechnet wurde - Dauer, Ziele, Stufe, Buffs.
         "fight": fight.as_dict(),
         "fightText": sim_fight.describe(fight),
         "custom": custom,
@@ -200,6 +200,8 @@ def record(req, built, summary: dict, iterations: int) -> dict:
         "class": (req.class_token or "").upper(),
         "gear": gear_ids(req.gear),
         "raceFallback": bool(built.race_fallback),
+        # 1.5.0: Tier, Munition, Köcher des Jägers - womit gerechnet wurde.
+        **({"hunter": built.hunter} if getattr(built, "hunter", None) else {}),
         "wowsims": WOWSIMS_VERSION,
         "source": catalog.source(),
     }
