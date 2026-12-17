@@ -50,6 +50,7 @@ from gui.widgets.card import Card
 from gui.widgets.empty_state import EmptyState
 from gui.widgets.eyebrow import eyebrow_label
 from gui.widgets.paperdoll import PaperDoll
+from gui.widgets.talenttree import TalentEditor
 from gui.widgets.segmented_control import SegmentedControl
 from gui.theme.restyle import restyle
 
@@ -194,6 +195,26 @@ def metrics_line(metrics) -> str:
         if text:
             parts.append(f"{label}: {text}")
     return " · ".join(parts)
+
+
+def compare_line(run: dict, other: dict | None) -> str:
+    """
+    Schaden gegenüber dem Lauf, von dem eine Wiederholung ausging. Unter
+    zwei Standardfehlern der Differenz: kein messbarer Unterschied - wie
+    im Tooltip von WeintCodex, damit Rauschen nicht als Gewinn erscheint.
+    """
+
+    a = ((run or {}).get("metrics") or {}).get("dps") or {}
+    b = ((other or {}).get("metrics") or {}).get("dps") or {}
+    if "avg" not in a or "avg" not in b:
+        return ""
+    diff = float(a["avg"]) - float(b["avg"])
+    se = (float(a.get("se") or 0) ** 2 + float(b.get("se") or 0) ** 2) ** 0.5
+    sign = "+" if diff >= 0 else "−"
+    text = f"Gegenüber dem Ausgangslauf: {sign}{_number(abs(diff))} ± {_number(se)} Schaden pro Sekunde"
+    if abs(diff) < 2 * se or diff == 0:
+        return text + " – kein messbarer Unterschied (unter zwei Standardfehlern)."
+    return text + (" – mehr Schaden." if diff > 0 else " – weniger Schaden.")
 
 
 def _loader(manager) -> SavedDataLoader:
@@ -529,7 +550,20 @@ class SimPage(Page):
 
         self.views.addWidget(self.gear)
 
-        self.talents_text = self._text_view()
+        # 1.0.16: Talente zum Ansehen und Ändern (gui/widgets/talenttree.py).
+        tbox = QWidget()
+        tcol = QVBoxLayout(tbox)
+        tcol.setContentsMargins(0, 4, 0, 0)
+        tcol.setSpacing(6)
+        self.talents_text = QLabel("")
+        self.talents_text.setWordWrap(True)
+        self.talents_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        tcol.addWidget(self.talents_text)
+        self.talent_editor = TalentEditor()
+        self.talent_editor.pointsChanged.connect(self._update_talent_sim)
+        self.talent_editor.simulate.connect(self._sim_talents)
+        tcol.addWidget(self.talent_editor, 1)
+        self.views.addWidget(tbox)
 
         self.fight_text = self._text_view()
 
@@ -782,9 +816,13 @@ class SimPage(Page):
 
         self._show_fight()
 
+        self._update_talent_sim()
+
     def _on_template(self):
 
         self._show_fight()
+
+        self._update_talent_sim()
 
     def _show_fight(self):
         """Eine Zeile: womit gerechnet wird."""
@@ -1075,7 +1113,10 @@ class SimPage(Page):
 
             title = run.get("title") or "?"
 
-            if run.get("replayOf"):
+            if run.get("label"):
+                # Die Vorlage nennt ihre eigenen Talente - hier zählen die eigenen.
+                title = f"{run['label']}: {run.get('talentText') or title}"
+            elif run.get("replayOf"):
                 title = "Wiederholung: " + title
 
             dps = metric_text(run.get("metrics"), "dps", short=True)
@@ -1139,6 +1180,8 @@ class SimPage(Page):
 
             self._fill_doll(None, req)
 
+            self._fill_talents(None)
+
             self._update_buttons()
 
             return
@@ -1159,6 +1202,15 @@ class SimPage(Page):
             head.append("Kampf: " + run["fightText"])
 
         if run.get("replayOf"):
+            origin = next((r for r in self._runs() if r.get("id") == run["replayOf"]), None)
+            line = compare_line(run, origin)
+            if line:
+                head.append(line)
+
+        if run.get("label"):
+            head.append(f"{run['label']}: {run.get('talentText') or '?'} – die Vorlage gibt nur Drehung und "
+                        "Kampf vor. Steht nur hier, nicht im Spiel.")
+        elif run.get("replayOf"):
             head.append("Wiederholung mit einer früheren Ausrüstung – steht nur hier, nicht im Spiel.")
         elif history.is_current(run, store_rec):
             if service.stale(req, run):
@@ -1494,25 +1546,128 @@ class SimPage(Page):
 
         return center
 
-    def _fill_talents(self, run: dict):
+    def _fill_talents(self, run: dict | None):
 
-        cls = catalog.CLASS_FILES.get(service.results.class_of(run), "")
+        req = self._selected()
 
-        string = run.get("talents") or ""
+        cls = catalog.CLASS_FILES.get(service.results.class_of(run), "") if run else ""
 
-        summary = run.get("talentText") or (catalog.tree_summary(cls, string) if cls else "")
+        if not cls and req is not None:
+            cls = catalog.CLASS_FILES.get((req.class_token or "").upper(), "")
 
-        lines = [summary or "Talente nicht gemerkt."]
+        if run:
+            string = run.get("talents") or ""
+            ranks = {}
+            for k, v in (run.get("talentRanks") or {}).items():
+                try:
+                    ranks[int(k)] = int(v)
+                except (TypeError, ValueError):
+                    continue
+            if not ranks and string and cls:
+                # Vor 1.0.14 nur der Talentcode gemerkt: daraus zurück.
+                from core.sim import talents as sim_talents
 
-        if string:
-            lines.append(f"Talentcode (wowsims): {string}")
+                ranks = sim_talents.ranks_of(cls, catalog._digits(cls, string))
+            summary = run.get("talentText") or (catalog.tree_summary(cls, string) if cls else "")
+            lines = [summary or "Talente nicht gemerkt."]
+            if string:
+                lines.append(f"Talentcode (wowsims): {string}")
+        else:
+            ranks = dict(req.talents or {}) if req is not None else {}
+            lines = ["Noch kein Sim – die Bäume zeigen deine Talente aus der Anfrage."
+                     if req is not None and req.talents is not None else "Talente unbekannt."]
 
-        lines.append(
-            "Welche Talente das im Einzelnen sind, zeigt die Companion noch nicht – "
-            "dafür fehlen die deutschen Namen aus dem Spiel."
-        )
+        self.talents_text.setText(" · ".join(lines))
 
-        self.talents_text.setText("\n\n".join(lines))
+        info = req.talent_info if req is not None else {}
+
+        key = (req.key if req else "", run.get("id") if run else "")
+
+        self.talent_editor.load(cls, ranks, info, keep=key == getattr(self, "_talent_key", None))
+
+        self._talent_key = key
+
+        self._update_talent_sim()
+
+    def _talent_base(self):
+        """
+        Die Anfrage, mit der „Mit diesen Talenten simmen“ rechnet, und ein
+        Satz dazu: Ausrüstung des gewählten Laufs, sonst die angelegte.
+        """
+
+        req = self._selected()
+
+        run = self._current_run()
+
+        if req is None or not req.has_request:
+            return None, ""
+
+        replay = self._replay_request() if run and not run.get("legacy") else None
+
+        if replay is not None:
+            return replay, "Gerechnet wird mit der Ausrüstung dieses Laufs."
+
+        return req, "Gerechnet wird mit deiner angelegten Ausrüstung."
+
+    def _talent_template(self, ranks: dict):
+        """(Titel der Vorlage, Grund wenn keine) für diese Talente."""
+
+        req = self._selected()
+
+        tid = self.template_box.currentData()
+
+        if tid:
+            t = catalog.template(tid)
+            return (f"Vorlage (oben gewählt): {t.title}", "") if t else ("", "Diese Vorlage gibt es nicht mehr.")
+
+        cls = catalog.CLASS_FILES.get((req.class_token or "").upper(), "") if req else ""
+
+        t, why = catalog.choose(req.class_token if req else "", catalog.talent_string(cls, ranks),
+                                solo=self._kind() == "solo")
+
+        return (f"Vorlage für diese Talente: {t.title}", "") if t else ("", why)
+
+    def _update_talent_sim(self):
+
+        if not hasattr(self, "talent_editor"):
+            return
+
+        editor = self.talent_editor
+
+        base, gear_line = self._talent_base()
+
+        if not editor.cls or base is None:
+            editor.set_sim(False, "")
+            return
+
+        title, why = self._talent_template(editor.ranks())
+
+        if self.run is not None:
+            why = why or "Es läuft schon ein Sim."
+
+        problems = base.problems()
+
+        if problems:
+            why = why or " ".join(problems)
+
+        head = " · ".join(x for x in (title, gear_line) if x)
+
+        editor.set_sim(not why, why, head)
+
+    def _sim_talents(self, ranks: dict):
+
+        import dataclasses
+
+        base, _ = self._talent_base()
+
+        run = self._current_run()
+
+        if base is None or self.run is not None:
+            return
+
+        req = dataclasses.replace(base, talents=dict(ranks), candidates=[], fingerprint="")
+
+        self._launch(req, replay_of=(run.get("id") if run else "") or "talente", label="Eigene Talente")
 
     def _fill_fight(self, run: dict):
 
@@ -1620,6 +1775,8 @@ class SimPage(Page):
             elif problems:
                 self.status.setText(" ".join(problems))
 
+        self._update_talent_sim()
+
     def _start(self):
 
         req = self._selected()
@@ -1629,7 +1786,7 @@ class SimPage(Page):
 
         self._launch(req)
 
-    def _launch(self, req, replay_of: str = ""):
+    def _launch(self, req, replay_of: str = "", label: str = ""):
         """`replay_of`: Wiederholung eines Laufs aus dem Verlauf - geht nicht ans Addon."""
 
         if self.run is not None:
@@ -1651,6 +1808,7 @@ class SimPage(Page):
             getattr(self.manager.state, "addon_path", None),
             fight=self.custom_fight(),
             replay_of=replay_of,
+            label=label,
             status=self.simStatus.emit,
             progress=self.simProgress.emit,
             finished=self.simFinished.emit,

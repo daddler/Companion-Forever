@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.0.16
+
+**Sim: Talente ansehen und ausprobieren.** Unter „Ergebnisse“ → „Talente“
+stehen die drei Talentbäume des gewählten Laufs wie im Talentfenster des
+Spiels, mit Rang und Pfeilen zu den Voraussetzungen. Linksklick setzt
+einen Punkt, Rechtsklick nimmt einen – es gelten die Regeln des Spiels
+(5 Punkte je Reihe, Voraussetzung voll, 51 Punkte). „Mit diesen Talenten
+simmen“ rechnet mit derselben Ausrüstung und deinen geänderten Talenten;
+der Lauf steht als „Eigene Talente“ im Verlauf, nicht im Spiel, und sagt,
+ob der Unterschied zum Ausgangslauf messbar ist oder im Rauschen liegt.
+
+**Deutsche Talentnamen aus dem Spiel.** Mit WeintCodex ab 1.1.23.0 kommen
+Namen und Beschreibungen der Talente aus dem Spiel; vorher stehen die
+englischen Namen von wowsims da, und das steht dabei.
+
 ## 1.0.15
 
 **Sim: Charakteransicht.** Unter „Ergebnisse“ steht jetzt zuerst dein

@@ -45,7 +45,7 @@ class SimRun:
 
     def __init__(self, request, template_id: str | None, solo: bool, iterations: int, addon_path,
                  status=None, progress=None, finished=None, server_factory=None, store_path=None,
-                 installer=None, items_path=None, fight=None, replay_of: str = ""):
+                 installer=None, items_path=None, fight=None, replay_of: str = "", label: str = ""):
         self.request = request
         self.template_id = template_id
         self.solo = solo
@@ -72,6 +72,8 @@ class SimRun:
         # Talenten; das Ergebnis geht nur in den Verlauf, nie an das Addon -
         # dort muss das Ergebnis zur angelegten Ausrüstung passen.
         self.replay_of = replay_of
+        # 1.0.16: Name des Laufs im Verlauf, z. B. "Eigene Talente" (nur mit replay_of).
+        self.label = label
         self._history_path = history.path_next_to(store_path) if store_path is not None else None
 
     def cancel(self):
@@ -192,7 +194,8 @@ class SimRun:
         if metrics_note:
             rec["warnings"].append(metrics_note)
 
-        item = history.entry(rec, self.request, built, db, metrics, replay_of=self.replay_of, stats=stats)
+        item = history.entry(rec, self.request, built, db, metrics, replay_of=self.replay_of, stats=stats,
+                             label=self.label if self.replay_of else "")
         if self.replay_of:
             history.add(self.request.key, item, self._history_path)
             return item

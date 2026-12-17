@@ -83,6 +83,90 @@ def test_what_the_game_says_about_items_is_read_but_only_what_it_answered():
     assert parse_requests(saved()).get("Testa-Realm").items == {}      # älteres Addon
 
 
+def test_talent_names_from_the_game_are_read_but_only_what_it_answered():
+    """Addon ab 1.1.23.0: Name und Beschreibung aller Talente der Klasse."""
+
+    req = parse_requests(saved(talentInfo={
+        134422: {"n": "Tödliche Aspekte", "d": "Erhöht den Schaden um 1%."},
+        "134438": {"n": ""},                    # leere Antwort = keine
+        "x": {"n": "kaputt"},
+        134437: "kaputt",
+    })).get("Testa-Realm")
+
+    assert req.talent_info == {134422: {"name": "Tödliche Aspekte", "text": "Erhöht den Schaden um 1%."}}
+    assert parse_requests(saved()).get("Testa-Realm").talent_info == {}
+
+
+def test_talent_rules_are_the_rules_of_the_game():
+    from core.sim import talents as T
+
+    cls = "hunter"
+    trees = T.trees(cls)
+    assert [len(t) for t in trees] == [16, 16, 18]
+    empty = [[0] * len(t) for t in trees]
+
+    # Reihe 0 frei, Reihe 1 braucht 5 Punkte darüber
+    row1 = next(i for i, t in enumerate(trees[1]) if t.row == 1)
+    ok, why = T.can_add(cls, empty, 1, row1)
+    assert not ok and "5 Punkte" in why
+    pts = empty
+    first = [i for i, t in enumerate(trees[1]) if t.row == 0]
+    while sum(pts[1]) < 5:
+        i = next(i for i in first if pts[1][i] < trees[1][i].max_rank)
+        pts = T.add(cls, pts, 1, i)
+    assert T.can_add(cls, pts, 1, row1)[0]
+    pts = T.add(cls, pts, 1, row1)
+    # ein Punkt oben, auf dem Reihe 1 steht, lässt sich nicht nehmen
+    took = next(i for i in first if pts[1][i])
+    ok, why = T.can_remove(cls, pts, 1, took)
+    assert not ok and "weiter unten" in why
+    assert T.remove(cls, pts, 1, took) is pts
+
+    # Voraussetzung: Pfeil auf Höchstrang
+    child = next(i for i, t in enumerate(trees[1]) if t.prereq >= 0)
+    t = trees[1][child]
+    full = [list(x) for x in empty]
+    filled = 0
+    for i, o in sorted(enumerate(trees[1]), key=lambda x: x[1].row):
+        if o.row < t.row and i != t.prereq:
+            full[1][i] = o.max_rank
+            filled += o.max_rank
+    assert sum(full[1]) >= t.row * 5
+    ok, why = T.can_add(cls, full, 1, child)
+    assert not ok and "Pfeil" in why
+    # Punkte, die das Spiel nicht zuließe, sind „gebrochen“
+    bad = [list(x) for x in empty]
+    bad[1][child] = 1
+    assert T.broken(cls, bad)[1][child] and not T.is_valid(cls, bad)
+
+    # 51 Punkte und nicht mehr
+    template = next(x for x in catalog.templates() if x.cls == cls)
+    pts = catalog._digits(cls, template.talents)
+    assert T.is_valid(cls, pts) and T.total(pts) == T.MAX_POINTS
+    assert any(not T.can_add(cls, pts, ti, i)[0] and "51" in T.can_add(cls, pts, ti, i)[1]
+               for ti, tree in enumerate(trees) for i, o in enumerate(tree) if pts[ti][i] < o.max_rank)
+    assert T.ranks_of(cls, T.points_of(cls, ranks_of(template))) == ranks_of(template)
+
+
+def test_every_template_obeys_the_talent_rules():
+    from core.sim import talents as T
+
+    for t in catalog.templates():
+        pts = catalog._digits(t.cls, t.talents)
+        assert T.is_valid(t.cls, pts), t.id
+
+
+def test_talent_names_fall_back_to_wowsims_and_say_so():
+    from core.sim import talents as T
+
+    tree = T.trees("hunter")[0]
+    names, german = T.names("hunter", {tree[0].definition: {"name": "Tödliche Aspekte"}})
+    assert names[0][0] == "Tödliche Aspekte" and names[0][1] == tree[1].english and not german
+    assert T.description({}, tree[0]) == ""
+    all_names = {t.definition: {"name": "x"} for tr in T.trees("hunter") for t in tr}
+    assert T.names("hunter", all_names)[1] is True
+
+
 def test_item_value_shows_the_way_and_knows_what_it_does_not_know():
 
     from core.sim import value
@@ -725,7 +809,7 @@ def test_a_replay_goes_to_the_history_only(tmp_path):
     req = dataclasses.replace(request_for(template), gear={"HeadSlot": "item:1001:0:0:0:0:0:0:0:60"},
                               fingerprint="alt")
     done = {}
-    service.SimRun(req, None, False, 1000, tmp_path / "addon", replay_of=old["id"],
+    service.SimRun(req, None, False, 1000, tmp_path / "addon", replay_of=old["id"], label="Eigene Talente",
                    finished=lambda rec, err: done.update(rec=rec, err=err),
                    server_factory=lambda: FakeServer(), store_path=tmp_path / "sim_results.json",
                    installer=lambda progress=None: None).run()
@@ -733,6 +817,7 @@ def test_a_replay_goes_to_the_history_only(tmp_path):
     assert first["err"] == "" and done["err"] == ""
     runs = history.read(tmp_path / "sim_history.json")["Testa-Realm"]
     assert [r.get("replayOf") for r in runs] == [old["id"], None]
+    assert [r.get("label") for r in runs] == ["Eigene Talente", None]
     assert runs[0]["id"] != old["id"] and "enchant" not in runs[0]["gearRows"][0]
     # Spiel und Speicher bleiben beim echten Ergebnis
     assert results.load_store(tmp_path / "sim_results.json") == before[0]
@@ -1105,3 +1190,90 @@ def test_page_shows_the_history_with_gear_and_replays_older_runs():
     assert page.views.currentIndex() == 2
     assert page.talents_text.text().startswith("ohne Talente")
     assert metric_text({}, "dps") == "" and metric_text({"dps": {"avg": 0.0}}, "dps") == "0,0"
+
+
+def test_page_shows_talents_and_sims_with_changed_ones():
+
+    import os
+    import types
+
+    pytest.importorskip("PySide6")
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+
+    from gui.theme.theme_manager import init_theme
+
+    try:
+        init_theme(types.SimpleNamespace(data={}, save=lambda: None))
+    except Exception:
+        pass
+
+    from core.sim import talents as T
+    from gui.pages.sim import SimPage
+
+    template = catalog.template(RET)
+    trees = T.trees("paladin")
+    first = trees[0][0]
+    req = request_for(template, talent_info={first.definition: {"name": "Göttliche Stärke", "text": "Mehr Stärke."}})
+    run = {"id": "20-f1", "at": 20, "fingerprint": "f1", "title": template.title, "iterations": 5000,
+           "class": "PALADIN", "talents": template.talents, "talentText": "Vergeltung",
+           "gearStrings": dict(req.gear), "talentRanks": {str(k): v for k, v in ranks_of(template).items()},
+           "gearRows": [], "ep": {}, "se": {}, "ratios": [], "ref": "AttackPower", "warnings": []}
+    run["metrics"] = {"dps": {"avg": 834.0, "se": 1.0}}
+    own = dict(run, id="30-w", at=30, replayOf="20-f1", label="Eigene Talente",
+               talentText="Heilig 5 · Vergeltung 46", metrics={"dps": {"avg": 835.9, "se": 1.0}})
+
+    page = SimPage(types.SimpleNamespace(state=types.SimpleNamespace(wow_path="/wow", addon_path=None)))
+    page._on_loaded(service.SimOverview([req], {"Testa-Realm": {"fingerprint": "f1", "at": 20}},
+                                        runs={"Testa-Realm": [own, run]}))
+
+    assert page.runs.topLevelItem(0).text(1) == "Eigene Talente: Heilig 5 · Vergeltung 46"
+    assert "Eigene Talente: Heilig 5 · Vergeltung 46 – die Vorlage gibt nur Drehung" in page.result_head.text()
+    assert "Gegenüber dem Ausgangslauf: +1,9 ± 1,4" in page.result_head.text()
+    assert "kein messbarer Unterschied" in page.result_head.text()
+    page.runs.setCurrentItem(page.runs.topLevelItem(1))
+    page.view_switch.setValue(2)
+    editor = page.talent_editor
+
+    assert editor.cls == "paladin" and editor.points == catalog._digits("paladin", template.talents)
+    assert editor.head.text().startswith("51 von 51 Punkten")
+    assert editor.titles[2].text().startswith("VERGELTUNG")
+    assert editor.views[0].names[0] == "Göttliche Stärke"                 # aus dem Spiel
+    assert editor.views[0].names[1] == trees[0][1].english                 # sonst wowsims
+    assert "Englisch aus wowsims" in editor.note.text()
+    assert "Mehr Stärke." in editor.views[0].tips[0] and "Rang 1" in editor.views[0].tips[0]
+    assert "Vorlage für diese Talente" in editor.head.text()
+    assert not editor.reset_button.isEnabled() and editor.sim_button.isEnabled()
+
+    # Alle 51 verteilt: kein Punkt mehr, erst einen nehmen
+    ti, i = next((ti, i) for ti, tr in enumerate(trees) for i, t in enumerate(tr)
+                 if editor.points[ti][i] and T.can_remove("paladin", editor.points, ti, i)[0])
+    editor._on_change(ti, i, -1)
+    assert editor.head.text().startswith("50 von 51") and "1 weniger als im Lauf" in editor.head.text()
+    assert editor.reset_button.isEnabled()
+    locked = next(j for j, t in enumerate(trees[0]) if t.row == 6)
+    before = editor.points
+    editor._on_change(0, locked, 1)
+    assert editor.points is before and "Punkte in den Reihen darüber" in editor.note.text()
+
+    launched = {}
+    page._launch = lambda r, replay_of="", label="": launched.update(req=r, replay_of=replay_of, label=label)
+    editor.sim_button.click()
+    assert launched["label"] == "Eigene Talente" and launched["replay_of"] == "20-f1"
+    assert launched["req"].talents == editor.ranks() and launched["req"].gear == run["gearStrings"]
+    assert launched["req"].candidates == [] and launched["req"].fingerprint == ""
+
+    editor.reset()
+    assert editor.points == editor.base and not editor.reset_button.isEnabled()
+    editor.clear()
+    assert editor.head.text().startswith("0 von 51") and not editor.sim_button.isEnabled()
+
+    from gui.pages.sim import compare_line
+
+    assert "weniger Schaden" in compare_line({"metrics": {"dps": {"avg": 700.0, "se": 1.0}}},
+                                             {"metrics": {"dps": {"avg": 834.0, "se": 1.0}}})
+    assert compare_line({"metrics": {}}, {"metrics": {"dps": {"avg": 1.0}}}) == ""   # nicht gemessen, keine 0

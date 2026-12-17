@@ -70,6 +70,11 @@ class SimRequest:
     # nur Angaben, die der Client beantwortet hat. Nur zum Anzeigen.
     items: dict = field(default_factory=dict)
 
+    # 1.0.16 (Addon ab 1.1.23.0): Namen und Beschreibungen aller Talente der
+    # Klasse, wie das Spiel sie nennt - {definitionID: {"name", "text"}}.
+    # Nur zum Anzeigen (Talentansicht), fehlt bei älteren Anfragen.
+    talent_info: dict = field(default_factory=dict)
+
     @property
     def name(self) -> str:
         return self.key.split("-", 1)[0]
@@ -196,6 +201,19 @@ def parse_requests(saved) -> SimRequests:
                         entry["enchant"] = info["e"]
                     if entry:
                         req.items[slot] = entry
+            tinfo = raw.get("talentInfo")
+            if isinstance(tinfo, dict):
+                for d, info in tinfo.items():
+                    d = _int(d)
+                    if d is None or not isinstance(info, dict):
+                        continue
+                    entry = {}
+                    if isinstance(info.get("n"), str) and info["n"]:
+                        entry["name"] = info["n"]
+                    if isinstance(info.get("d"), str) and info["d"]:
+                        entry["text"] = info["d"]
+                    if entry:
+                        req.talent_info[d] = entry
             for c in _list(raw.get("candidates")):
                 if isinstance(c, dict) and isinstance(c.get("item"), str) and isinstance(c.get("slot"), str):
                     req.candidates.append({"item": c["item"], "slot": c["slot"],

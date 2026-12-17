@@ -27,6 +27,7 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | 4 | Bulk-Sim der Kandidaten gegen die gesimte Ausrüstung (`bulk` im Rückweg) | Companion `core/sim/build.py`, `core/sim/service.py` (1.0.12) | umgesetzt – nur Schaden |
 | – | Verlauf je Charakter, Schaden im Mittel, Wiederholung mit alter Ausrüstung | Companion `core/sim/history.py` (1.0.14) | umgesetzt – nur Companion |
 | – | `items` in der Anfrage (Name, Qualität, Stufe, Verzauberung aus dem Spiel); Charakteransicht mit Werten von wowsims und Wert je Platz | Addon `modules/simexport.lua` (1.1.22.0), Companion `gui/widgets/paperdoll.py`, `core/sim/value.py` (1.0.15) | umgesetzt |
+| – | `talentInfo` in der Anfrage (Namen/Beschreibungen aller Talente aus dem Spiel); Talentbäume ansehen, ändern und mit eigenen Talenten simmen | Addon `modules/simexport.lua` (1.1.23.0), Companion `core/sim/talents.py`, `gui/widgets/talenttree.py` (1.0.16) | umgesetzt – nur Companion-Verlauf |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
 Die Anfrage ist bewusst **keine** Nachricht der Warteschlange
@@ -76,6 +77,11 @@ WeintCodex_SavedData.sim = {
                      e = "+8 Beweglichkeit" },  -- Zeile „Verzaubert: …“ aus den Tooltipdaten
         ...
       },
+      talentInfo = {              -- Addon ab 1.1.23.0, nur zum Anzeigen; FEHLT bei älterem Addon
+        [134422] = { n = "Tödliche Aspekte",          -- Name (C_Traits.GetDefinitionInfo / Zaubername)
+                     d = "Erhöht …" },                -- Beschreibung für Rang 1 (GetTraitDescription,
+        ...                                           --   sonst C_Spell.GetSpellDescription)
+      },
       candidates = {              -- Phase 4, FEHLT = nichts zu messen; nicht im fingerprint
         { item = "item:11815:0:0:0:0:0:0", slot = "Trinket0Slot" },
         { item = "item:19019", slot = "MainHandSlot", clear = "SecondaryHandSlot" },
@@ -124,6 +130,12 @@ Regeln, die beide Seiten einhalten müssen:
   Client einen Namen erst beim zweiten Mal nennt. Gerechnet wird nie
   damit; die Companion zeigt sie in Verlauf und Charakteransicht vor dem
   Namen aus dem Bestand und vor dem englischen Namen aus wowsims.
+- **`talentInfo` nennt alle Talente der Klasse**, auch ungelernte (seit
+  Addon 1.1.23.0), Schlüssel ist dieselbe `definitionID` wie in
+  `talents`. Einmal je Sitzung gelesen; `n` und `d` fehlen einzeln, wenn
+  der Client schweigt. Nicht im `fingerprint`, gerechnet wird nie damit.
+  Ohne `talentInfo` zeigt die Companion die englischen Namen von wowsims,
+  als solche gekennzeichnet, und keine Beschreibung.
 
 Geschrieben wird die Anfrage 8 s nach dem Betreten der Welt, danach
 entprellt (2 s) bei `PLAYER_EQUIPMENT_CHANGED`, `PLAYER_LEVEL_UP`,
@@ -421,6 +433,20 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    wowsims, Waffen-DPS nur an Waffenplätzen; Verzauberung, Effekte und
    Setboni nicht mitgerechnet – das steht dabei). Ein Gegenstand, den die
    Werttabelle nicht kennt, hat keinen Wert, keine 0.
+9. **Talente** (seit 1.0.16, `core/sim/talents.py`,
+   `gui/widgets/talenttree.py`): die drei Bäume eines Laufs mit Lage und
+   Voraussetzungen aus wowsims (`layout` in `resources/wowsims/talents.json`,
+   erzeugt von `scripts/import_wowsims.py`), Namen aus `talentInfo`.
+   Punkte lassen sich setzen und nehmen, nach den Regeln des Spiels (je
+   Reihe 5 Punkte mehr im Baum, Voraussetzung auf Höchstrang, 51 Punkte;
+   dieselbe Prüfung wie `findBrokenTalents` in wowsims – jede Vorlage hält
+   sie, ein Test prüft das). **„Mit diesen Talenten simmen“** rechnet mit
+   der Ausrüstung des gewählten Laufs (sonst der angelegten) und den
+   geänderten Talenten; „Automatisch“ wählt die Vorlage nach den neuen
+   Talenten (andere Drehung, anderer Begleiter). Der Lauf steht als
+   „Eigene Talente“ (`label`, `replayOf`) nur im Verlauf, nie im Spiel,
+   mit dem Unterschied zum Ausgangslauf: unter zwei Standardfehlern der
+   Differenz „kein messbarer Unterschied“.
 
 ## Grenzen, die auch Phase 2–4 nicht aufheben
 

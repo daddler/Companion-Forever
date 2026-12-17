@@ -176,7 +176,7 @@ def stats_of(result) -> dict:
 
 
 def entry(rec: dict, req, built, db, metrics: dict | None, replay_of: str = "",
-          stats: dict | None = None) -> dict:
+          stats: dict | None = None, label: str = "") -> dict:
     """Ein Eintrag des Verlaufs: das Ergebnis und alles, womit gerechnet wurde."""
 
     from core.sim import catalog
@@ -195,6 +195,8 @@ def entry(rec: dict, req, built, db, metrics: dict | None, replay_of: str = "",
         out["metrics"] = metrics
     if replay_of:
         out["replayOf"] = replay_of
+    if label:
+        out["label"] = label
     if stats:
         out["stats"] = stats
     return out

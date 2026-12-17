@@ -101,10 +101,27 @@ def talents(wowsims: Path) -> dict:
             {
                 "name": tree["name"],
                 "talents": [[t["definitionId"], t["maxPoints"]] for t in tree["talents"]],
+                # 1.0.16: Lage im Baum für die Talentansicht, parallel zu
+                # "talents": [Reihe, Spalte, Index der Voraussetzung oder -1,
+                # Zauber, englischer Name]. Deutsch nennt nur das Spiel.
+                "layout": [_layout(tree["talents"], t) for t in tree["talents"]],
             }
             for tree in trees
         ]
     return out
+
+
+def _layout(talents: list, t: dict) -> list:
+    loc = t["location"]
+    pre = t.get("prereqLocation")
+    index = -1
+    if pre:
+        hits = [i for i, o in enumerate(talents)
+                if o["location"]["rowIdx"] == pre["rowIdx"] and o["location"]["colIdx"] == pre["colIdx"]]
+        if len(hits) != 1:
+            sys.exit(f"{t['fancyName']}: Voraussetzung nicht eindeutig im Baum")
+        index = hits[0]
+    return [loc["rowIdx"], loc["colIdx"], index, t["spellId"], t["fancyName"]]
 
 
 def ratios(wowsims: Path) -> dict:
