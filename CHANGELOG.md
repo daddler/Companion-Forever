@@ -2,6 +2,24 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.0.13
+
+**Sim: verständliche Vorlagen.** Die Auswahl zeigt nicht mehr die internen
+Testnamen von wowsims („turret“, „aff_wrack“ …), sondern was eine Vorlage
+einstellt: die Verteilung der Talentpunkte, für die sie gebaut ist, dazu
+Begleiter oder Dämon und – wo es in wowsims nachzulesen ist – die
+Spielweise, etwa „Jäger – Tierherrschaft 31 · Treffsicherheit 20 – mit
+Fledermaus, bleibt auf Distanz“. Gerechnet wird weiterhin mit deinen
+Talenten aus dem Spiel.
+
+**Sim: eigener Kampf, zum Beispiel für Dungeons.** Neben „Schlachtzug“ und
+„Allein“ gibt es „Eigener Kampf“: Dauer, Zahl der Gegner, Stufe des Ziels,
+Buffs des Schlachtzugs, Buffs der Gruppe, Debuffs am Ziel und
+Verbrauchsgüter stellst du selbst ein. Eine fertige Dungeon-Vorlage bringt
+wowsims nicht mit; die Seite nennt als Anhalt die Stufen der Dungeonbosse
+auf Stufe 60 (57 bis 62). Unter den Knöpfen steht immer, mit welchem Kampf
+gerechnet wird, und das Ergebnis nennt ihn ebenfalls.
+
 ## 1.0.12
 
 **Neu: Sim – was ist dir ein Punkt wert?** Die neue Seite „Sim“ rechnet mit

@@ -25,7 +25,10 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QGridLayout,
     QHBoxLayout,
+    QLabel,
+    QSpinBox,
     QHeaderView,
     QProgressBar,
     QPushButton,
@@ -37,6 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.sim import catalog, service, wowsims
+from core.sim import fight as sim_fight
 from core.sim.requests import SIM_LEVEL
 from gui.controllers.saved_loader import SavedDataLoader
 from gui.pages._page import Page
@@ -253,19 +257,35 @@ class SimPage(Page):
         self.template_box = QComboBox()
 
         self.template_box.setToolTip(
-            "Die Vorlage von wowsims: Begegnung, Buffs, Rotation. Die Talente "
-            "kommen aus dem Spiel; die Vorlage mit den ähnlichsten ist vorgewählt."
+            "Die Vorlage von wowsims gibt Rotation, Begleiter bzw. Dämon und Kampf vor. "
+            "Gerechnet wird immer mit deinen Talenten aus dem Spiel – die Zahlen nennen die "
+            "Talente, für die die Vorlage gebaut ist; die ähnlichste ist vorgewählt."
         )
+
+        self.template_box.currentIndexChanged.connect(lambda *_: self._on_template())
 
         line.addWidget(self.template_box, 1)
 
-        self.solo_box = QCheckBox("Allein statt Schlachtzug")
+        #
+        # 1.0.13: Art des Kampfes. wowsims hat Vorlagen für Schlachtzug und
+        # "allein", keine für Dungeons - dafür lässt sich der Kampf selbst
+        # einstellen (core/sim/fight.py).
+        #
+        self.kind_box = QComboBox()
 
-        self.solo_box.setToolTip("Ein Ziel, 60 Sekunden, ohne Buffs der Gruppe - fürs Leveln und Farmen.")
+        for label, key in (("Schlachtzug (Vorlage)", "raid"), ("Allein (Vorlage)", "solo"),
+                           ("Eigener Kampf, z. B. Dungeon", "custom")):
+            self.kind_box.addItem(label, key)
 
-        self.solo_box.toggled.connect(lambda *_: self._fill_templates())
+        self.kind_box.setToolTip(
+            "Schlachtzug: Boss Stufe 63, 3 Minuten, alle Buffs des Schlachtzugs.\n"
+            "Allein: Stufe 60, 1 Minute, ohne Gruppe – fürs Leveln und Farmen.\n"
+            "Eigener Kampf: Dauer, Ziele, Stufe, Buffs und Verbrauchsgüter selbst einstellen."
+        )
 
-        line.addWidget(self.solo_box)
+        self.kind_box.currentIndexChanged.connect(lambda *_: self._on_kind())
+
+        line.addWidget(self.kind_box)
 
         self.iterations_box = QComboBox()
 
@@ -299,6 +319,18 @@ class SimPage(Page):
         line.addWidget(self.cancel_button)
 
         controls.addWidget(row)
+
+        self.fight_line = muted_label()
+
+        self.fight_line.setWordWrap(True)
+
+        controls.addWidget(self.fight_line)
+
+        self.custom = self._build_custom()
+
+        self.custom.setVisible(False)
+
+        controls.addWidget(self.custom)
 
         self.progress = QProgressBar()
 
@@ -360,6 +392,208 @@ class SimPage(Page):
         self.addWidget(self.stack, 1)
 
         self._show_empty()
+
+    # --------------------------------------------------
+
+    def _build_custom(self) -> QWidget:
+        """Eigener Kampf: Dauer, Ziele, Stufe, Buffs, Verbrauchsgüter."""
+
+        box = QWidget()
+
+        grid = QGridLayout(box)
+
+        grid.setContentsMargins(0, 4, 0, 0)
+
+        grid.setHorizontalSpacing(12)
+
+        self.duration_box = QComboBox()
+
+        for sec in sim_fight.DURATIONS:
+            self.duration_box.addItem(sim_fight._minutes(sec), sec)
+
+        self.duration_box.setToolTip("Wie lange der Kampf dauert. Kurze Kämpfe: Abklingzeiten und Pull zählen mehr.")
+
+        self.targets_box = QSpinBox()
+
+        self.targets_box.setRange(1, sim_fight.MAX_TARGETS)
+
+        self.targets_box.setSuffix(" Ziel(e)")
+
+        self.targets_box.setToolTip(
+            "Wie viele Gegner gleichzeitig. Ob die Rotation mehrere Ziele nutzt (Wirbelwind, "
+            "Salve …), entscheidet die Vorlage von wowsims. Tanks rechnen immer mit einem."
+        )
+
+        self.level_box = QComboBox()
+
+        for lvl in sim_fight.LEVELS:
+            self.level_box.addItem(f"Stufe {lvl}" + (" (Schlachtzugboss)" if lvl == 63 else ""), lvl)
+
+        self.level_box.setToolTip("Je höher das Ziel, desto öfter verfehlst du – Trefferwertung zählt mehr.")
+
+        self.raid_buffs_box = QCheckBox("Buffs des Schlachtzugs")
+
+        self.raid_buffs_box.setToolTip("Mal der Wildnis, Seelenstärke, Totems, Kriegsschrei … – so, wie die Vorlage sie setzt.")
+
+        self.party_buffs_box = QCheckBox("Buffs der Gruppe und Segen")
+
+        self.party_buffs_box.setToolTip("Auren, Totems der eigenen Gruppe und die Segen am Spieler – so, wie die Vorlage sie setzt.")
+
+        self.debuffs_box = QCheckBox("Debuffs am Ziel")
+
+        self.debuffs_box.setToolTip("Rüstung zerreißen, Fluch der Elemente, Feenfeuer … – so, wie die Vorlage sie setzt.")
+
+        self.consumables_box = QCheckBox("Verbrauchsgüter")
+
+        self.consumables_box.setToolTip("Fläschchen, Elixiere, Essen und Tränke der Vorlage.")
+
+        grid.addWidget(QLabel("Dauer"), 0, 0)
+
+        grid.addWidget(self.duration_box, 0, 1)
+
+        grid.addWidget(QLabel("Gegner"), 0, 2)
+
+        grid.addWidget(self.targets_box, 0, 3)
+
+        grid.addWidget(QLabel("Ziel"), 0, 4)
+
+        grid.addWidget(self.level_box, 0, 5)
+
+        grid.addWidget(self.raid_buffs_box, 1, 0, 1, 2)
+
+        grid.addWidget(self.party_buffs_box, 1, 2, 1, 2)
+
+        grid.addWidget(self.debuffs_box, 1, 4)
+
+        grid.addWidget(self.consumables_box, 1, 5)
+
+        hint = muted_label()
+
+        hint.setText(sim_fight.DUNGEON_HINT + " Eine Dungeon-Vorlage hat wowsims nicht – "
+                     "stell den Kampf hier selbst ein; die Buffs lassen sich nur ganz ein- "
+                     "oder ausschalten, nicht einzeln.")
+
+        hint.setWordWrap(True)
+
+        grid.addWidget(hint, 2, 0, 1, 6)
+
+        grid.setColumnStretch(6, 1)
+
+        for w in (self.duration_box, self.level_box):
+            w.currentIndexChanged.connect(lambda *_: self._show_fight())
+
+        self.targets_box.valueChanged.connect(lambda *_: self._show_fight())
+
+        for w in (self.raid_buffs_box, self.party_buffs_box, self.debuffs_box, self.consumables_box):
+            w.toggled.connect(lambda *_: self._show_fight())
+
+        return box
+
+    def _kind(self) -> str:
+
+        return self.kind_box.currentData() or "raid"
+
+    def _current_template(self):
+        """Die gewählte Vorlage; bei "Automatisch" die vorgeschlagene."""
+
+        tid = self.template_box.currentData()
+
+        if tid:
+            return catalog.template(tid)
+
+        return getattr(self, "_auto", None)
+
+    def _set_fight(self, f) -> None:
+
+        widgets = (self.duration_box, self.targets_box, self.level_box, self.raid_buffs_box,
+                   self.party_buffs_box, self.debuffs_box, self.consumables_box)
+
+        for w in widgets:
+            w.blockSignals(True)
+
+        i = self.duration_box.findData(f.duration)
+
+        if i < 0:
+            self.duration_box.addItem(sim_fight._minutes(f.duration), f.duration)
+            i = self.duration_box.count() - 1
+
+        self.duration_box.setCurrentIndex(i)
+
+        self.targets_box.setValue(f.targets)
+
+        self.level_box.setCurrentIndex(max(0, self.level_box.findData(f.level)))
+
+        self.raid_buffs_box.setChecked(f.raid_buffs)
+
+        self.party_buffs_box.setChecked(f.party_buffs)
+
+        self.debuffs_box.setChecked(f.debuffs)
+
+        self.consumables_box.setChecked(f.consumables)
+
+        for w in widgets:
+            w.blockSignals(False)
+
+    def custom_fight(self):
+        """Der eigene Kampf aus den Feldern (nur mit "Eigener Kampf")."""
+
+        if self._kind() != "custom":
+            return None
+
+        base = self._current_template()
+
+        f = sim_fight.defaults_of(base) if base else sim_fight.Fight()
+
+        f.duration = int(self.duration_box.currentData() or f.duration)
+
+        f.variation = 0
+
+        f.targets = int(self.targets_box.value())
+
+        f.level = int(self.level_box.currentData() or f.level)
+
+        f.raid_buffs = self.raid_buffs_box.isChecked()
+
+        f.party_buffs = self.party_buffs_box.isChecked()
+
+        f.debuffs = self.debuffs_box.isChecked()
+
+        f.consumables = self.consumables_box.isChecked()
+
+        return f
+
+    def _on_kind(self):
+
+        custom = self._kind() == "custom"
+
+        self.custom.setVisible(custom)
+
+        self._fill_templates()
+
+        if custom:
+            base = self._current_template()
+            if base is not None:
+                self._set_fight(sim_fight.defaults_of(base))
+
+        self._show_fight()
+
+    def _on_template(self):
+
+        self._show_fight()
+
+    def _show_fight(self):
+        """Eine Zeile: womit gerechnet wird."""
+
+        t = self._current_template()
+
+        if t is None:
+            self.fight_line.setText("")
+            return
+
+        f = self.custom_fight() or sim_fight.defaults_of(t)
+
+        # Die Liste schneidet lange Namen ab – die ganze Vorlage steht darunter.
+        self.fight_line.setText("Kampf: " + sim_fight.describe(f) + "\nVorlage: " + t.title)
 
     # --------------------------------------------------
 
@@ -535,9 +769,13 @@ class SimPage(Page):
 
         tal = catalog.talent_string(cls, req.talents or {}) if cls else None
 
-        solo = self.solo_box.isChecked()
+        solo = self._kind() == "solo"
+
+        self.template_box.blockSignals(True)
 
         best, why = catalog.choose(req.class_token, tal, solo=solo) if tal else (None, "")
+
+        self._auto = best
 
         if best is not None:
             self.template_box.addItem(f"Automatisch: {best.title}", None)
@@ -549,8 +787,12 @@ class SimPage(Page):
 
             self.template_box.addItem(t.title, t.id)
 
+        self.template_box.blockSignals(False)
+
         if best is None and why:
             self.status.setText(why)
+
+        self._show_fight()
 
     def _show_result(self):
 
@@ -571,6 +813,9 @@ class SimPage(Page):
         when = time.strftime("%d.%m.%Y %H:%M", time.localtime(record.get("at") or 0))
 
         head = f"{record.get('title', '?')} · {record.get('iterations', '?')} Durchläufe · {when}"
+
+        if record.get("fightText"):
+            head += "\nKampf: " + record["fightText"]
 
         if service.stale(req, record):
             head += " · Ausrüstung oder Talente haben sich seitdem geändert – neu rechnen."
@@ -649,7 +894,7 @@ class SimPage(Page):
 
         self.start_button.setEnabled(ok and self.template_box.count() > 0)
 
-        for w in (self.template_box, self.solo_box, self.iterations_box, self.tree):
+        for w in (self.template_box, self.kind_box, self.iterations_box, self.tree, self.custom):
             w.setEnabled(not running)
 
         if not running and req is not None and not ok:
@@ -677,9 +922,10 @@ class SimPage(Page):
         self.run = service.SimRun(
             req,
             self.template_box.currentData(),
-            self.solo_box.isChecked(),
+            self._kind() == "solo",
             int(self.iterations_box.currentData()),
             getattr(self.manager.state, "addon_path", None),
+            fight=self.custom_fight(),
             status=self.simStatus.emit,
             progress=self.simProgress.emit,
             finished=self.simFinished.emit,

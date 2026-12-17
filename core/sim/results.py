@@ -173,11 +173,20 @@ def record(req, built, summary: dict, iterations: int) -> dict:
             "Vorgaben von wowsims; Werte fürs Überleben untereinander "
             "vergleichen, nicht mit Werten für Bedrohung."
         )
+    from core.sim import fight as sim_fight
+
+    custom = built.fight is not None
+    fight = built.fight if custom else sim_fight.defaults_of(t)
+    kind = "eigener Kampf" if custom else ("allein" if t.variant == "solo" else "Schlachtzug")
     return {
         "fingerprint": req.fingerprint,
         "at": int(time.time()),
         "template": t.id,
-        "title": t.title,
+        "title": f"{t.title} ({kind})",
+        # 1.0.13: womit gerechnet wurde - Dauer, Ziele, Stufe, Buffs.
+        "fight": fight.as_dict(),
+        "fightText": sim_fight.describe(fight),
+        "custom": custom,
         "spec": t.spec,
         "variant": t.variant,
         "talents": built.talents.string if built.talents else "",

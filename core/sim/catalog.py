@@ -64,6 +64,84 @@ def class_label(class_token: str) -> str:
 
 VARIANT_LABELS = {"raid": "Schlachtzug", "tank": "Schlachtzug (Tank)", "solo": "Allein, 60 s"}
 
+# Deutsche Namen der Talentbäume (wie data/specs.lua in WeintCodex), in der
+# Reihenfolge der Bäume von wowsims.
+TREE_LABELS = {
+    "druid": ["Gleichgewicht", "Wilder Kampf", "Wiederherstellung"],
+    "hunter": ["Tierherrschaft", "Treffsicherheit", "Überleben"],
+    "mage": ["Arkan", "Feuer", "Frost"],
+    "paladin": ["Heilig", "Schutz", "Vergeltung"],
+    "priest": ["Disziplin", "Heilig", "Schatten"],
+    "rogue": ["Meucheln", "Kampf", "Täuschung"],
+    "shaman": ["Elementar", "Verstärkung", "Wiederherstellung"],
+    "warlock": ["Gebrechen", "Dämonologie", "Zerstörung"],
+    "warrior": ["Waffen", "Furor", "Schutz"],
+}
+
+# 1.0.13 (Wunsch: "turret steht hier auch immer noch und man weiß nicht, was
+# das bedeuten soll"): die Namen der Vorlagen sind Testnamen von wowsims.
+# Gezeigt wird, was die Vorlage tatsächlich einstellt - Talentverteilung,
+# Begleiter, Dämon - und nur die Zusätze, deren Bedeutung in wowsims
+# nachgelesen ist (Testdateien und Rotationen, Stand cb84aeb):
+#   turret     - Jäger bleibt auf Distanz, kein Nahkampf zwischen den
+#                Schüssen (sim/hunter/hunter_test.go: stopWeaving; Tooltip
+#                "Turret stays at range"). Gilt auch für "default" (TestHunter).
+#   Hybrid     - Talente für Katze und Bär zugleich (TestFeralCat/Bear).
+#   Fury2H     - Furor mit Zweihandwaffe (gear_sets fury_2h).
+#   Offensive  - Schutzkrieger mit offensiveren Talenten.
+#   holy_shock - Vergeltung mit Heiligem Schock (apls/holy_shock).
+#   ffb        - Frostfeuerblitz (TestFFB, apls/ffb).
+EXTRA_LABELS = {
+    "Hybrid": "Talente für Katze und Bär", "Fury2H": "Zweihandwaffe", "Offensive": "offensive Talente",
+    "holy_shock": "mit Heiligem Schock", "ffb": "Frostfeuerblitz",
+}
+PET_LABELS = {"Bat": "Fledermaus", "Wolf": "Wolf", "Cat": "Katze", "Boar": "Eber", "Raptor": "Raptor",
+              "Owl": "Eule", "Spider": "Spinne", "Gorilla": "Gorilla", "WindSerpent": "Windnatter",
+              "Scorpid": "Skorpid", "Turtle": "Schildkröte", "Bear": "Bär", "Crab": "Krebs",
+              "CarrionBird": "Aasvogel", "Hyena": "Hyäne", "Tallstrider": "Weitschreiter"}
+DEMON_LABELS = {"Imp": "Wichtel", "Succubus": "Sukkubus", "Felhunter": "Teufelsjäger", "Voidwalker": "Leerwandler",
+                "Felguard": "Teufelswache"}
+
+
+def _class_options(request: dict) -> dict:
+    player = request.get("player") or {}
+    for value in player.values():
+        if isinstance(value, dict) and isinstance(value.get("options"), dict):
+            opts = value["options"]
+            return opts.get("classOptions", opts) if isinstance(opts.get("classOptions", opts), dict) else {}
+    return {}
+
+
+def tree_summary(cls: str, string: str) -> str:
+    """"Treffsicherheit 31 · Überleben 5" - nur Bäume mit Punkten."""
+
+    names = TREE_LABELS.get(cls, [])
+    parts = []
+    for i, digits in enumerate(_digits(cls, string)):
+        points = sum(digits)
+        if points:
+            parts.append(f"{names[i] if i < len(names) else f'Baum {i + 1}'} {points}")
+    return " · ".join(parts) or "ohne Talente"
+
+
+def extras(t: "Template") -> list[str]:
+    """Was die Vorlage außer den Talenten einstellt - in Worten."""
+
+    out = []
+    opts = _class_options(t.request)
+    if t.spec == "SpecHunter":
+        pet = opts.get("petType")
+        out.append(f"mit {PET_LABELS.get(pet, pet)}" if pet and pet != "PetNone" else "ohne Begleiter")
+        out.append("bleibt auf Distanz")
+    if opts.get("summon"):
+        out.append(f"mit {DEMON_LABELS.get(opts['summon'], opts['summon'])}")
+    if opts.get("sacrificedDemon"):
+        out.append(f"{DEMON_LABELS.get(opts['sacrificedDemon'], opts['sacrificedDemon'])} geopfert")
+    for token in [p.strip() for p in t.label.split("·")]:
+        if token in EXTRA_LABELS:
+            out.append(EXTRA_LABELS[token])
+    return out
+
 
 @dataclass
 class Template:
@@ -92,8 +170,17 @@ class Template:
 
     @property
     def title(self) -> str:
+        """"Jäger – Treffsicherheit 31 · Überleben 5 – ohne Begleiter, bleibt auf Distanz"."""
         spec = SPEC_LABELS.get(self.spec, self.spec)
-        return f"{spec} – {self.label} – {VARIANT_LABELS.get(self.variant, self.variant)}"
+        more = extras(self)
+        return f"{spec} – {tree_summary(self.cls, self.talents)}" + (f" – {', '.join(more)}" if more else "")
+
+    @property
+    def fight(self) -> str:
+        """Der Kampf der Vorlage in Worten (Dauer, Ziele, Stufe, Gruppe)."""
+        from core.sim import fight
+
+        return fight.describe(fight.defaults_of(self))
 
 
 @lru_cache(maxsize=1)

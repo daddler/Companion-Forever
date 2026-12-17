@@ -151,7 +151,7 @@ WeintCodex_CompanionSim = {
     ["Name-Realm"] = {
       ["fingerprint"] = "1a2b3c4d",  -- aus der Anfrage; weicht er ab: veraltet
       ["at"] = 1797428290,          -- gerechnet um (Unixzeit)
-      ["title"] = "Vergeltung – Standard – Schlachtzug",
+      ["title"] = "Vergeltung – Heilig 14 · Schutz 6 · Vergeltung 31 (Schlachtzug)",  -- ab 1.0.13; davor "… – Standard – Schlachtzug"
       ["spec"] = "SpecRetributionPaladin",
       ["variant"] = "raid",         -- "raid", "tank" (mit Heilmodell) oder "solo"
       ["talents"] = "050250002-501-05233011201301351",   -- wie gesimt
@@ -339,6 +339,24 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    übersetzt; vorgewählt ist die Vorlage mit demselben Hauptbaum und dem
    geringsten Abstand. Der Spieler kann eine andere wählen, „allein“
    (ein Ziel, 60 s) oder Schlachtzug, und 2 000/5 000/20 000 Durchläufe.
+   **Seit 1.0.13** heißen die Vorlagen nach dem, was sie einstellen
+   (`Template.title`: Talentverteilung mit deutschen Baumnamen,
+   Begleiter/Dämon aus den Klassenoptionen, dazu nur Zusätze, deren
+   Bedeutung in wowsims nachgelesen ist – „turret“ = „bleibt auf
+   Distanz“, siehe `EXTRA_LABELS`), nie nach den Testnamen von wowsims.
+   Gerechnet wird weiter mit den Talenten aus dem Spiel.
+3a. **Kampf** (`core/sim/fight.py`, seit 1.0.13): „Schlachtzug“ und
+   „Allein“ nehmen den Kampf der Vorlage. „Eigener Kampf“ geht von der
+   Schlachtzug-Vorlage aus und setzt Dauer (30 s–5 min), Zahl der Ziele
+   (1–10, Tanks immer 1 – weitere schlügen alle auf den Tank), Stufe des
+   Ziels (60–63) und schaltet Buffs des Schlachtzugs, der Gruppe (mit den
+   Segen am Spieler), Debuffs am Ziel und Verbrauchsgüter **ganz** ein
+   oder aus – einzelne Buffs nicht, eine eigene Zusammenstellung wäre
+   eine Annahme. Eine Dungeon-Vorlage hat wowsims nicht; die Seite nennt
+   die Stufen der Dungeonbosse aus dem Kompendium von WeintCodex (57–62)
+   als Anhalt. Das Ergebnis merkt sich den Kampf (`fight`, `fightText`,
+   `custom` in `sim_results.json`); ins Addon geht davon nur der Titel
+   mit „(Schlachtzug)“, „(allein)“ oder „(eigener Kampf)“.
 4. **Anfrage bauen** (`core/sim/build.py`): Ausrüstung aus den
    Itemstrings (ID, Verzauberung, Zufallssuffix), Volk, Talente, die zwei
    höchsten Berufe. **Der Release-Server hat keine eigene

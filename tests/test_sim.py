@@ -164,6 +164,68 @@ def test_tanks_get_the_template_with_a_healing_model():
     assert chosen.variant == "tank"
 
 
+def test_template_titles_say_what_the_template_sets():
+    """1.0.13: keine Testnamen von wowsims ("turret", "aff_wrack" ...) in der Auswahl."""
+
+    seen = {}
+    for t in catalog.templates():
+        title = t.title
+        for word in ("turret", "aff_wrack", "deepFire", "ffb", "testing", "adaptive", "brand", "Default"):
+            assert word not in title, (t.id, title)
+        assert any(name in title for name in catalog.TREE_LABELS[t.cls]), title
+        seen.setdefault((t.cls, t.variant, title), []).append(t.id)
+    assert all(len(v) == 1 for v in seen.values()), [v for v in seen.values() if len(v) > 1]
+
+    pets = catalog.template("TestHunterPets__0__turret__Default__raid")
+    assert "mit Fledermaus" in pets.title and "bleibt auf Distanz" in pets.title
+    assert "ohne Begleiter" in catalog.template("TestHunter__0__default__Default__raid").title
+
+
+def test_fight_defaults_come_from_the_template():
+
+    from core.sim import fight
+
+    raid = fight.defaults_of(catalog.template(RET))
+    assert (raid.duration, raid.targets, raid.level) == (180, 1, 63)
+    assert raid.raid_buffs and raid.party_buffs and raid.debuffs and raid.consumables
+
+    solo = fight.defaults_of(catalog.template(RET.replace("__raid", "__solo")))
+    assert (solo.duration, solo.level) == (60, 60)
+    assert not solo.raid_buffs and not solo.party_buffs and not solo.debuffs
+    assert "Stufe 63" in fight.describe(raid) and "ohne Buffs" in fight.describe(solo)
+
+
+def test_custom_fight_changes_the_request_and_is_remembered():
+
+    from core.sim import fight
+
+    template = catalog.template(RET)
+    f = fight.Fight(duration=90, targets=3, level=62, raid_buffs=False, party_buffs=False,
+                    debuffs=True, consumables=False)
+    built = sim_build.build(request_for(template), template, fake_db(), 1000, fight=f)
+    sw = built.request
+
+    assert sw.encounter.duration == 90 and len(sw.encounter.targets) == 3
+    assert all(t.level == 62 for t in sw.encounter.targets)
+    assert not sw.HasField("raid_buffs") and not sw.HasField("party_buffs")
+    assert not sw.player.HasField("buffs") and not sw.player.HasField("consumables")
+    assert sw.HasField("debuffs")
+
+    rec = results.record(request_for(template), built, {"ref": "AttackPower", "ep": {}, "se": {}}, 1000)
+    assert rec["custom"] is True and rec["fight"]["level"] == 62
+    assert "(eigener Kampf)" in rec["title"] and "3 Ziele" in rec["fightText"]
+
+    # Ohne eigenen Kampf: der der Vorlage, so im Ergebnis genannt.
+    plain = sim_build.build(request_for(template), template, fake_db(), 1000)
+    rec = results.record(request_for(template), plain, {"ref": "AttackPower", "ep": {}, "se": {}}, 1000)
+    assert rec["custom"] is False and "(Schlachtzug)" in rec["title"] and rec["fight"]["duration"] == 180
+
+    # Tanks: weitere Ziele würden alle auf den Tank schlagen - einer.
+    tank = next(t for t in catalog.templates() if t.variant == "tank")
+    built = sim_build.build(request_for(tank), tank, fake_db(), 1000, fight=fight.Fight(targets=4))
+    assert len(built.request.encounter.targets) == 1 and any("Tank" in w for w in built.warnings)
+
+
 def test_restoration_druid_says_why_there_is_no_sim():
 
     trees = catalog.trees("druid")
@@ -700,6 +762,24 @@ def test_page_lists_requests_shows_results_and_marks_stale():
     assert page.weights.topLevelItem(0).text(0) == "Stärke"
     assert "neu rechnen" in page.result_head.text()
     assert ratio_text([0, 0, 0.6, 0, 1.15, 0]) == "Bedrohung × 0.6 + Tankgefahr (TMI) × 1.15"
+
+    # 1.0.13: Art des Kampfes - eigener Kampf zeigt die Felder, startet mit den
+    # Werten der Vorlage und gibt sie an den Sim weiter.
+    assert page.fight_line.text().startswith("Kampf: 3 min")
+    assert "\nVorlage: " + template.title in page.fight_line.text()
+    assert page.custom_fight() is None and page.custom.isHidden()
+    page.kind_box.setCurrentIndex(page.kind_box.findData("custom"))
+    assert not page.custom.isHidden()
+    f = page.custom_fight()
+    assert f is not None and f.level == 63 and f.raid_buffs
+    page.level_box.setCurrentIndex(page.level_box.findData(62))
+    page.raid_buffs_box.setChecked(False)
+    f = page.custom_fight()
+    assert f.level == 62 and not f.raid_buffs
+    assert "Stufe 62" in page.fight_line.text()
+    page.kind_box.setCurrentIndex(page.kind_box.findData("solo"))
+    assert page.custom_fight() is None and "Stufe 60" in page.fight_line.text()
+    page.kind_box.setCurrentIndex(page.kind_box.findData("raid"))
 
     # Erst ab Stufe 60: darunter und mit unbekannter Stufe ist die Seite gesperrt.
     page._on_loaded(service.SimOverview([request_for(template, level=59)], {}))

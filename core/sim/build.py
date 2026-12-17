@@ -95,6 +95,8 @@ class Built:
 
     race_fallback: bool = False
 
+    fight: object = None                # core/sim/fight.Fight, wenn eigener Kampf
+
 
 def parse_item_string(text: str) -> tuple[int, int, int] | None:
     """"item:19019:1900:..." -> (id, enchant, suffix). Feld 8 ist das Zufallssuffix."""
@@ -115,7 +117,9 @@ def parse_item_string(text: str) -> tuple[int, int, int] | None:
     return item_id, num(2), num(7)
 
 
-def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, seed: int = 101) -> Built:
+def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, seed: int = 101,
+          fight=None) -> Built:
+    """`fight` (core/sim/fight.Fight): eigener Kampf statt dem der Vorlage (1.0.13)."""
     out = Built(template=template)
 
     cls = template.cls
@@ -202,6 +206,13 @@ def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, se
         json_format.ParseDict(co, sdb.consumables.add(), ignore_unknown_fields=True)
     for se in db.spell_effects:
         json_format.ParseDict(se, sdb.spell_effects.add(), ignore_unknown_fields=True)
+
+    # 1.0.13: eigener Kampf - vor dem Kopieren in den Schlachtzug der Heiler.
+    if fight is not None:
+        from core.sim import fight as sim_fight
+
+        out.warnings.extend(sim_fight.apply(sw, fight, player, tank=template.tank or template.variant == "tank"))
+        out.fight = fight
 
     # Heiler-Vorlagen tragen einen ganzen Schlachtzug: der Spieler steht darin vorn.
     if sw.HasField("raid") and sw.raid.parties and sw.raid.parties[0].players:

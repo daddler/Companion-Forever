@@ -44,7 +44,7 @@ class SimRun:
 
     def __init__(self, request, template_id: str | None, solo: bool, iterations: int, addon_path,
                  status=None, progress=None, finished=None, server_factory=None, store_path=None,
-                 installer=None, items_path=None):
+                 installer=None, items_path=None, fight=None):
         self.request = request
         self.template_id = template_id
         self.solo = solo
@@ -64,6 +64,8 @@ class SimRun:
         self._items_path = items_path
         self._installer = installer or wowsims.install
         self._cancel = threading.Event()
+        # 1.0.13: eigener Kampf (core/sim/fight.Fight) oder None = wie die Vorlage.
+        self.fight = fight
 
     def cancel(self):
         self._cancel.set()
@@ -116,7 +118,7 @@ class SimRun:
                 leftover = {}
             db = sim_build.ItemDatabase.from_json(main, leftover)
 
-            built = sim_build.build(self.request, template, db, self.iterations)
+            built = sim_build.build(self.request, template, db, self.iterations, fight=self.fight)
             self._status(f"Rechne {template.title} mit {self.iterations} Durchläufen …")
             result = server.stat_weights(built.request, on_progress=self._progress, cancelled=self._cancel.is_set)
 
