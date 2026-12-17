@@ -65,12 +65,12 @@ class SimRequest:
     # [{"item": Itemstring, "slot": Platz, "clear": Platz oder ""}]
     candidates: list = field(default_factory=list)
 
-    # 1.0.15 (Addon ab 1.1.22.0): was das Spiel über die angelegten
+    # 1.1.0 (Addon ab 1.1.22.0): was das Spiel über die angelegten
     # Gegenstände sagt - {Platz: {"name", "quality", "ilvl", "enchant"}},
     # nur Angaben, die der Client beantwortet hat. Nur zum Anzeigen.
     items: dict = field(default_factory=dict)
 
-    # 1.0.16 (Addon ab 1.1.23.0): Namen und Beschreibungen aller Talente der
+    # 1.1.0 (Addon ab 1.1.22.0): Namen und Beschreibungen aller Talente der
     # Klasse, wie das Spiel sie nennt - {definitionID: {"name", "text"}}.
     # Nur zum Anzeigen (Talentansicht), fehlt bei älteren Anfragen.
     talent_info: dict = field(default_factory=dict)

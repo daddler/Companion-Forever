@@ -203,7 +203,7 @@ class Server:
         return self._run_async("/statWeightsAsync", "final_weight_result", request, on_progress, cancelled, poll)
 
     def compute_stats(self, request):
-        """Werte des Charakters (1.0.15, Charakteransicht); gibt ComputeStatsResult zurück."""
+        """Werte des Charakters (1.1.0, Charakteransicht); gibt ComputeStatsResult zurück."""
 
         from core.sim.pb import api_pb2
 
@@ -213,7 +213,7 @@ class Server:
         return result
 
     def raid_sim(self, request, on_progress=None, cancelled=None, poll: float = 0.5):
-        """Einfacher Sim (1.0.14: Durchschnittswerte im Verlauf); gibt RaidSimResult zurück."""
+        """Einfacher Sim (1.1.0: Durchschnittswerte im Verlauf); gibt RaidSimResult zurück."""
 
         return self._run_async("/raidSimAsync", "final_raid_result", request, on_progress, cancelled, poll)
 

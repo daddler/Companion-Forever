@@ -119,7 +119,7 @@ def parse_item_string(text: str) -> tuple[int, int, int] | None:
 
 def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, seed: int = 101,
           fight=None) -> Built:
-    """`fight` (core/sim/fight.Fight): eigener Kampf statt dem der Vorlage (1.0.13)."""
+    """`fight` (core/sim/fight.Fight): eigener Kampf statt dem der Vorlage (1.1.0)."""
     out = Built(template=template)
 
     cls = template.cls
@@ -207,7 +207,7 @@ def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, se
     for se in db.spell_effects:
         json_format.ParseDict(se, sdb.spell_effects.add(), ignore_unknown_fields=True)
 
-    # 1.0.13: eigener Kampf - vor dem Kopieren in den Schlachtzug der Heiler.
+    # 1.1.0: eigener Kampf - vor dem Kopieren in den Schlachtzug der Heiler.
     if fight is not None:
         from core.sim import fight as sim_fight
 
@@ -228,7 +228,7 @@ def raid_request(built: Built):
     """
     Dieselbe Rechnung als einfacher Sim (RaidSimRequest): ein Durchgang
     mit allen Durchläufen, ohne Gewichte. Für die Durchschnittswerte im
-    Verlauf (1.0.14) und als Grundlage des Bulk-Sims.
+    Verlauf (1.1.0) und als Grundlage des Bulk-Sims.
     """
 
     sw = built.request

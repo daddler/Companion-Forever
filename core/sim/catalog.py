@@ -78,7 +78,7 @@ TREE_LABELS = {
     "warrior": ["Waffen", "Furor", "Schutz"],
 }
 
-# 1.0.13 (Wunsch: "turret steht hier auch immer noch und man weiß nicht, was
+# 1.1.0 (Wunsch: "turret steht hier auch immer noch und man weiß nicht, was
 # das bedeuten soll"): die Namen der Vorlagen sind Testnamen von wowsims.
 # Gezeigt wird, was die Vorlage tatsächlich einstellt - Talentverteilung,
 # Begleiter, Dämon - und nur die Zusätze, deren Bedeutung in wowsims

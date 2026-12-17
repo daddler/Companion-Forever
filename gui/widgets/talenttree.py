@@ -1,5 +1,5 @@
 """
-Talentansicht der Sim-Seite (1.0.16): drei Bäume nebeneinander, wie das
+Talentansicht der Sim-Seite (1.1.0): drei Bäume nebeneinander, wie das
 Talentfenster des Spiels - vier Spalten, sieben Reihen, Pfeile zu den
 Voraussetzungen. Linksklick setzt einen Punkt, Rechtsklick nimmt einen.
 
@@ -397,7 +397,7 @@ class TalentEditor(QWidget):
                  "auf Stufe 60. Gold = Höchstrang, Grün = teilweise, ● = geändert."]
         if not german:
             notes.append("Namen auf Englisch aus wowsims: die deutschen Namen nennt das Spiel ab WeintCodex "
-                         "1.1.23.0 mit der nächsten Sim-Anfrage.")
+                         "1.1.22.0 mit der nächsten Sim-Anfrage.")
         if any(any(b) for b in broken):
             notes.append("Rot: Punkte, die das Spiel so nicht zuließe – wowsims rechnet sie nicht.")
         if self._sim_why:
@@ -415,7 +415,7 @@ class TalentEditor(QWidget):
             lines.append(f"<span>{_html(text)}</span>")
             lines.append("<i>Beschreibung aus dem Spiel, für Rang 1.</i>")
         elif not german or not self.info:
-            lines.append("<i>Keine Beschreibung: die nennt nur das Spiel (WeintCodex ab 1.1.23.0).</i>")
+            lines.append("<i>Keine Beschreibung: die nennt nur das Spiel (WeintCodex ab 1.1.22.0).</i>")
         if broken:
             lines.append("Diese Punkte ließe das Spiel so nicht zu.")
         if why_add and p < t.max_rank:

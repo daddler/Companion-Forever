@@ -1,5 +1,5 @@
 """
-Verlauf der Sims je Charakter (1.0.14).
+Verlauf der Sims je Charakter (1.1.0).
 
 `sim_results.json` hält je Charakter nur das letzte Ergebnis - das, was
 an das Addon geht. Hier steht jeder Lauf: womit gerechnet wurde
@@ -11,8 +11,8 @@ Companion (`sim_history.json`), höchstens `LIMIT` Läufe je Charakter.
 Regeln wie überall (`unknown ≠ 0`):
 
 * Ein Lauf ohne gemessene Durchschnittswerte (Grund-Sim gescheitert,
-  oder Lauf vor 1.0.14) hat **kein** `metrics` - nie DPS 0.
-* Läufe vor 1.0.14 kennt nur `sim_results.json`. `load()` stellt sie als
+  oder Lauf vor 1.1.0) hat **kein** `metrics` - nie DPS 0.
+* Läufe vor 1.1.0 kennt nur `sim_results.json`. `load()` stellt sie als
   einen Eintrag dar (`legacy`): Ausrüstung nur als Nummern, keine
   Verzauberungen, keine Durchschnittswerte. Gespeichert wird so ein
   Eintrag erst, wenn ein neuer Lauf das Ergebnis ersetzt - sonst
@@ -133,7 +133,7 @@ def metrics_of(result, iterations: int, template) -> dict:
     return out
 
 
-# Werte für die Charakteransicht (1.0.15): Reihenfolge wie im Charakterfenster.
+# Werte für die Charakteransicht (1.1.0): Reihenfolge wie im Charakterfenster.
 STAT_ROWS = ["Strength", "Agility", "Stamina", "Intellect", "Spirit", "Armor", "Health", "Mana",
              "AttackPower", "RangedAttackPower", "SpellDamage", "HealingPower", "HitRating", "CritRating",
              "MP5", "DefenseRating", "DodgeRating", "ParryRating", "BlockRating", "BlockValue"]
@@ -237,7 +237,7 @@ def add(key: str, item: dict, path: Path | None = None, limit: int = LIMIT) -> l
 
 
 def legacy(rec: dict) -> dict:
-    """Ein Ergebnis von vor 1.0.14 als Eintrag - nur, was es wirklich weiß."""
+    """Ein Ergebnis von vor 1.1.0 als Eintrag - nur, was es wirklich weiß."""
 
     out = dict(rec)
     out["id"] = f"{rec.get('at', 0)}-{(rec.get('fingerprint') or 'x')[:8]}"
@@ -251,7 +251,7 @@ def legacy(rec: dict) -> dict:
 def load(store: dict, path: Path | None = None) -> dict:
     """
     Verlauf je Charakter, neuester zuerst. Hat ein Charakter ein Ergebnis
-    in `sim_results.json`, das hier fehlt (vor 1.0.14 gerechnet), steht es
+    in `sim_results.json`, das hier fehlt (vor 1.1.0 gerechnet), steht es
     als `legacy` dabei.
     """
 

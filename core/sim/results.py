@@ -183,7 +183,7 @@ def record(req, built, summary: dict, iterations: int) -> dict:
         "at": int(time.time()),
         "template": t.id,
         "title": f"{t.title} ({kind})",
-        # 1.0.13: womit gerechnet wurde - Dauer, Ziele, Stufe, Buffs.
+        # 1.1.0: womit gerechnet wurde - Dauer, Ziele, Stufe, Buffs.
         "fight": fight.as_dict(),
         "fightText": sim_fight.describe(fight),
         "custom": custom,

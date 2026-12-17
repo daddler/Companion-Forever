@@ -345,7 +345,7 @@ class SimPage(Page):
         line.addWidget(self.template_box, 1)
 
         #
-        # 1.0.13: Art des Kampfes. wowsims hat Vorlagen für Schlachtzug und
+        # 1.1.0: Art des Kampfes. wowsims hat Vorlagen für Schlachtzug und
         # "allein", keine für Dungeons - dafür lässt sich der Kampf selbst
         # einstellen (core/sim/fight.py).
         #
@@ -427,7 +427,7 @@ class SimPage(Page):
         column.addWidget(controls)
 
         #
-        # Ergebnisse: links jeder Lauf, rechts der gewählte (1.0.14)
+        # Ergebnisse: links jeder Lauf, rechts der gewählte (1.1.0)
         #
 
         result = Card()
@@ -483,7 +483,7 @@ class SimPage(Page):
 
         right.addWidget(self.result_head)
 
-        # Wert = Index im Stapel; die Charakteransicht (1.0.15) liegt hinten,
+        # Wert = Index im Stapel; die Charakteransicht (1.1.0) liegt hinten,
         # steht aber vorn und ist die erste Ansicht.
         self.view_switch = SegmentedControl([
             ("Charakter", 4), ("Statgewichte", 0), ("Liste", 1), ("Talente", 2), ("Kampf", 3),
@@ -550,7 +550,7 @@ class SimPage(Page):
 
         self.views.addWidget(self.gear)
 
-        # 1.0.16: Talente zum Ansehen und Ändern (gui/widgets/talenttree.py).
+        # 1.1.0: Talente zum Ansehen und Ändern (gui/widgets/talenttree.py).
         tbox = QWidget()
         tcol = QVBoxLayout(tbox)
         tcol.setContentsMargins(0, 4, 0, 0)
@@ -604,7 +604,7 @@ class SimPage(Page):
         column.addWidget(result, 4)
 
         #
-        # Seit 1.0.15 rollt die Seite: die Charakteransicht braucht die
+        # Seit 1.1.0 rollt die Seite: die Charakteransicht braucht die
         # Höhe von acht Plätzen und den Waffen darunter.
         #
 
@@ -1132,7 +1132,7 @@ class SimPage(Page):
 
             if not dps:
                 tip.append("Schaden im Mittel nicht gemessen" +
-                           (" (vor 1.0.14 gerechnet)." if run.get("legacy") else "."))
+                           (" (vor 1.1.0 gerechnet)." if run.get("legacy") else "."))
 
             if history.is_current(run, store_rec):
 
@@ -1196,7 +1196,7 @@ class SimPage(Page):
             head.append(measured)
         else:
             head.append("Schaden im Mittel: nicht gemessen" +
-                        (" – vor Companion 1.0.14 gerechnet." if run.get("legacy") else "."))
+                        (" – vor Companion 1.1.0 gerechnet." if run.get("legacy") else "."))
 
         if run.get("fightText"):
             head.append("Kampf: " + run["fightText"])
@@ -1387,7 +1387,7 @@ class SimPage(Page):
             notes.append(f"{enchant_english} Verzauberung(en) heißen wie in wowsims (Englisch).")
 
         if run.get("legacy"):
-            notes.append("Vor Companion 1.0.14 gerechnet: nur die Gegenstandsnummern sind gemerkt.")
+            notes.append("Vor Companion 1.1.0 gerechnet: nur die Gegenstandsnummern sind gemerkt.")
 
         self._gear_notes = notes
 
@@ -1534,7 +1534,7 @@ class SimPage(Page):
             foot.append("Setboni: " + ", ".join(stats["sets"]) + " (Namen aus wowsims)")
 
         if run and not stats:
-            foot.append("Werte des Charakters: für diesen Lauf nicht gerechnet (vor Companion 1.0.15).")
+            foot.append("Werte des Charakters: für diesen Lauf nicht gerechnet (vor Companion 1.1.0).")
         elif stats:
             foot.append("Werte wie wowsims sie rechnet – „im Kampf“ mit Buffs und Verbrauchsgütern dieses Kampfs. "
                         "Prozente rechnet wowsims nur im Kampf.")
@@ -1564,7 +1564,7 @@ class SimPage(Page):
                 except (TypeError, ValueError):
                     continue
             if not ranks and string and cls:
-                # Vor 1.0.14 nur der Talentcode gemerkt: daraus zurück.
+                # Vor 1.1.0 nur der Talentcode gemerkt: daraus zurück.
                 from core.sim import talents as sim_talents
 
                 ranks = sim_talents.ranks_of(cls, catalog._digits(cls, string))
@@ -1676,7 +1676,7 @@ class SimPage(Page):
         if run.get("fightText"):
             lines.append(f"Kampf: {run['fightText']}")
         else:
-            lines.append("Kampf: wie die Vorlage (vor Companion 1.0.13 nicht gemerkt).")
+            lines.append("Kampf: wie die Vorlage (vor Companion 1.1.0 nicht gemerkt).")
 
         lines.append(f"Durchläufe: {run.get('iterations', '?')}")
 
@@ -1749,7 +1749,7 @@ class SimPage(Page):
         if run is None:
             why = ""
         elif run.get("legacy") or replay is None:
-            why = "Für diesen Lauf ist die Ausrüstung nicht vollständig gemerkt (vor Companion 1.0.14)."
+            why = "Für diesen Lauf ist die Ausrüstung nicht vollständig gemerkt (vor Companion 1.1.0)."
         elif same:
             why = "Das ist deine angelegte Ausrüstung – dafür oben „Sim starten“."
         elif replay.problems():

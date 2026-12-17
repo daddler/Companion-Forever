@@ -84,7 +84,7 @@ def test_what_the_game_says_about_items_is_read_but_only_what_it_answered():
 
 
 def test_talent_names_from_the_game_are_read_but_only_what_it_answered():
-    """Addon ab 1.1.23.0: Name und Beschreibung aller Talente der Klasse."""
+    """Addon ab 1.1.22.0: Name und Beschreibung aller Talente der Klasse."""
 
     req = parse_requests(saved(talentInfo={
         134422: {"n": "Tödliche Aspekte", "d": "Erhöht den Schaden um 1%."},
@@ -323,7 +323,7 @@ def test_tanks_get_the_template_with_a_healing_model():
 
 
 def test_template_titles_say_what_the_template_sets():
-    """1.0.13: keine Testnamen von wowsims ("turret", "aff_wrack" ...) in der Auswahl."""
+    """1.1.0: keine Testnamen von wowsims ("turret", "aff_wrack" ...) in der Auswahl."""
 
     seen = {}
     for t in catalog.templates():
@@ -1059,7 +1059,7 @@ def test_page_lists_requests_shows_results_and_marks_stale():
     assert "neu rechnen" in page.result_head.text()
     assert ratio_text([0, 0, 0.6, 0, 1.15, 0]) == "Bedrohung × 0.6 + Tankgefahr (TMI) × 1.15"
 
-    # 1.0.13: Art des Kampfes - eigener Kampf zeigt die Felder, startet mit den
+    # 1.1.0: Art des Kampfes - eigener Kampf zeigt die Felder, startet mit den
     # Werten der Vorlage und gibt sie an den Sim weiter.
     assert page.fight_line.text().startswith("Kampf: 3 min")
     assert "\nVorlage: " + template.title in page.fight_line.text()
@@ -1154,7 +1154,7 @@ def test_page_shows_the_history_with_gear_and_replays_older_runs():
     assert page.gear.topLevelItem(0).text(3) == "Glanz"
     assert not page.replay_button.isEnabled()                            # angelegte Ausrüstung
 
-    # 1.0.15: Charakteransicht - das Spiel vor dem Bestand vor wowsims, Wert mit Rechenweg
+    # 1.1.0: Charakteransicht - das Spiel vor dem Bestand vor wowsims, Wert mit Rechenweg
     from gui.theme.wow_colors import QUALITY_COLORS
 
     assert page.views.currentIndex() == 4                                # erste Ansicht
@@ -1182,7 +1182,7 @@ def test_page_shows_the_history_with_gear_and_replays_older_runs():
     assert replay.candidates == []
 
     page.runs.setCurrentItem(page.runs.topLevelItem(2))
-    assert "vor Companion 1.0.14" in page.result_head.text()
+    assert "vor Companion 1.1.0" in page.result_head.text()
     assert page.gear.topLevelItem(0).text(3) == "nicht gemerkt"
     assert not page.replay_button.isEnabled()
 

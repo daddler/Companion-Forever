@@ -1,10 +1,10 @@
 """
-Talentbäume zum Ansehen und Ändern (1.0.16) - ohne Qt.
+Talentbäume zum Ansehen und Ändern (1.1.0) - ohne Qt.
 
 Die Bäume (Lage, Höchstrang, Voraussetzung) kommen aus wowsims/forever
 (resources/wowsims/talents.json, "layout", erzeugt von
 scripts/import_wowsims.py). Namen und Beschreibungen auf Deutsch nennt nur
-das Spiel: WeintCodex legt sie ab 1.1.23.0 in die Sim-Anfrage
+das Spiel: WeintCodex legt sie ab 1.1.22.0 in die Sim-Anfrage
 (`talentInfo`); ohne sie stehen die englischen Namen von wowsims da, als
 solche gekennzeichnet, und es gibt keine Beschreibung - erfunden wird keine.
 

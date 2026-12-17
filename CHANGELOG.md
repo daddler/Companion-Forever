@@ -2,66 +2,7 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
-## 1.0.16
-
-**Sim: Talente ansehen und ausprobieren.** Unter „Ergebnisse“ → „Talente“
-stehen die drei Talentbäume des gewählten Laufs wie im Talentfenster des
-Spiels, mit Rang und Pfeilen zu den Voraussetzungen. Linksklick setzt
-einen Punkt, Rechtsklick nimmt einen – es gelten die Regeln des Spiels
-(5 Punkte je Reihe, Voraussetzung voll, 51 Punkte). „Mit diesen Talenten
-simmen“ rechnet mit derselben Ausrüstung und deinen geänderten Talenten;
-der Lauf steht als „Eigene Talente“ im Verlauf, nicht im Spiel, und sagt,
-ob der Unterschied zum Ausgangslauf messbar ist oder im Rauschen liegt.
-
-**Deutsche Talentnamen aus dem Spiel.** Mit WeintCodex ab 1.1.23.0 kommen
-Namen und Beschreibungen der Talente aus dem Spiel; vorher stehen die
-englischen Namen von wowsims da, und das steht dabei.
-
-## 1.0.15
-
-**Sim: Charakteransicht.** Unter „Ergebnisse“ steht jetzt zuerst dein
-Charakter wie im Charakterfenster des Spiels: links Kopf bis Handgelenke,
-rechts Hände bis Schmuck, unten die Waffen – jeder Platz mit Namen in
-der Farbe seiner Qualität, Gegenstandsstufe und Verzauberung. In der Mitte
-stehen Talentverteilung, Schaden pro Sekunde und die Werte des Charakters
-(Stärke, Beweglichkeit, Angriffskraft, Treffer, Krit …), einmal ohne Buffs
-und einmal im Kampf mit Buffs, dazu aktive Setboni. Ein 3D-Modell gibt es
-nicht: die Modelle gehören Blizzard und liegen nicht als Datei vor.
-
-**Sim: was ein Gegenstand wert ist – mit Rechenweg.** Jeder Platz zeigt,
-wie viel der Gegenstand nach deinen Statgewichten wert ist, und der
-Tooltip rechnet es vor, etwa „Beweglichkeit: 21 × 1,00 = 21,0“. Was nicht
-mitzählt (Verzauberung, Effekte, Setboni), steht dabei.
-
-**Deutsche Namen aus dem Spiel.** Mit WeintCodex ab 1.1.22.0 kommen Name,
-Qualität, Stufe und Verzauberung jedes angelegten Gegenstands direkt aus
-dem Spiel. Ältere Läufe und ältere Addons zeigen weiter die Namen aus dem
-Bestand oder auf Englisch.
-
-## 1.0.14
-
-**Sim: jeder Lauf bleibt stehen.** Unter „Ergebnisse“ stehen links alle Sims
-des Charakters (bis zu 30), rechts der gewählte: Statgewichte, die
-Ausrüstung mit Gegenstandsstufe und Verzauberung, die Talentverteilung und
-der Kampf, mit dem gerechnet wurde. Fett ist das Ergebnis, das im Spiel
-steht.
-
-**Sim: Schaden im Mittel.** Jeder Sim misst jetzt auch, wie viel Schaden pro
-Sekunde (bei Heilern Heilung, bei Tanks auch Bedrohung) herauskommt – mit
-Unsicherheit. Ältere Läufe haben diese Zahl nicht; dort steht „nicht
-gemessen“, nie 0.
-
-**Sim: mit alter Ausrüstung neu rechnen.** Ein älterer Lauf lässt sich mit
-seiner damaligen Ausrüstung und seinen Talenten neu rechnen, mit Vorlage
-und Kampf von heute – etwa um alte und neue Ausrüstung im selben Kampf zu
-vergleichen. So eine Wiederholung steht nur in der Companion, nicht im
-Spiel.
-
-Gegenstandsnamen stehen auf Deutsch da, wenn WeintCodex den Gegenstand im
-Bestand gesehen hat, sonst auf Englisch; Verzauberungen und einzelne
-Talente gibt es noch nicht auf Deutsch.
-
-## 1.0.13
+## 1.1.0
 
 **Sim: verständliche Vorlagen.** Die Auswahl zeigt nicht mehr die internen
 Testnamen von wowsims („turret“, „aff_wrack“ …), sondern was eine Vorlage
@@ -78,6 +19,51 @@ Verbrauchsgüter stellst du selbst ein. Eine fertige Dungeon-Vorlage bringt
 wowsims nicht mit; die Seite nennt als Anhalt die Stufen der Dungeonbosse
 auf Stufe 60 (57 bis 62). Unter den Knöpfen steht immer, mit welchem Kampf
 gerechnet wird, und das Ergebnis nennt ihn ebenfalls.
+
+**Sim: jeder Lauf bleibt stehen.** Unter „Ergebnisse“ stehen links alle Sims
+des Charakters (bis zu 30), rechts der gewählte – anklicken zeigt, mit
+welcher Ausrüstung, welchen Talenten und welchem Kampf gerechnet wurde.
+Fett ist das Ergebnis, das im Spiel steht.
+
+**Sim: Schaden im Mittel.** Jeder Sim misst jetzt auch, wie viel Schaden pro
+Sekunde (bei Heilern Heilung, bei Tanks auch Bedrohung) herauskommt – mit
+Unsicherheit. Ältere Läufe haben diese Zahl nicht; dort steht „nicht
+gemessen“, nie 0.
+
+**Sim: mit alter Ausrüstung neu rechnen.** Ein älterer Lauf lässt sich mit
+seiner damaligen Ausrüstung und seinen Talenten neu rechnen, mit Vorlage
+und Kampf von heute – etwa um alte und neue Ausrüstung im selben Kampf zu
+vergleichen. So eine Wiederholung steht nur in der Companion, nicht im
+Spiel.
+
+**Sim: Charakteransicht.** Unter „Ergebnisse“ steht zuerst dein Charakter
+wie im Charakterfenster des Spiels: links Kopf bis Handgelenke, rechts
+Hände bis Schmuck, unten die Waffen – jeder Platz mit Namen in der Farbe
+seiner Qualität, Gegenstandsstufe und Verzauberung. In der Mitte stehen
+Talentverteilung, Schaden pro Sekunde und die Werte des Charakters
+(Stärke, Beweglichkeit, Angriffskraft, Treffer, Krit …), einmal ohne Buffs
+und einmal im Kampf mit Buffs, dazu aktive Setboni. Ein 3D-Modell gibt es
+nicht: die Modelle gehören Blizzard und liegen nicht als Datei vor.
+
+**Sim: was ein Gegenstand wert ist – mit Rechenweg.** Jeder Platz zeigt,
+wie viel der Gegenstand nach deinen Statgewichten wert ist, und der
+Tooltip rechnet es vor, etwa „Beweglichkeit: 21 × 1,00 = 21,0“. Was nicht
+mitzählt (Verzauberung, Effekte, Setboni), steht dabei.
+
+**Sim: Talente ansehen und ausprobieren.** Unter „Ergebnisse“ → „Talente“
+stehen die drei Talentbäume des gewählten Laufs wie im Talentfenster des
+Spiels, mit Rang und Pfeilen zu den Voraussetzungen. Linksklick setzt
+einen Punkt, Rechtsklick nimmt einen – es gelten die Regeln des Spiels
+(5 Punkte je Reihe, Voraussetzung voll, 51 Punkte). „Mit diesen Talenten
+simmen“ rechnet mit derselben Ausrüstung und deinen geänderten Talenten;
+der Lauf steht als „Eigene Talente“ im Verlauf, nicht im Spiel, und sagt,
+ob der Unterschied zum Ausgangslauf messbar ist oder im Rauschen liegt.
+
+**Deutsche Namen aus dem Spiel.** Mit WeintCodex ab 1.1.22.0 kommen Name,
+Qualität, Stufe und Verzauberung jedes angelegten Gegenstands sowie Namen
+und Beschreibungen der Talente direkt aus dem Spiel. Ältere Läufe und
+ältere Addons zeigen Gegenstände mit den Namen aus dem Bestand, sonst
+englisch aus wowsims, und Talente englisch – das steht jeweils dabei.
 
 ## 1.0.12
 

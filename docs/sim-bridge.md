@@ -25,9 +25,9 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | 3 | Vergleich im Tooltip (also auch in Taschen, Questbelohnungen, Links), Hinweis „neuer Sim empfohlen“ | Addon `modules/simresults.lua` (1.1.18.0) | umgesetzt – eigene Markierung an Taschenplätzen/Belohnungen **offen** |
 | 4 | Kandidaten in der Anfrage (Taschen, Auktionshaus), Reiter „Ausrüstung“ am Auktionshaus, gemessene Zeile im Tooltip | Addon `modules/simresults.lua`, `ui/simauction.lua` (1.1.18.0) | umgesetzt |
 | 4 | Bulk-Sim der Kandidaten gegen die gesimte Ausrüstung (`bulk` im Rückweg) | Companion `core/sim/build.py`, `core/sim/service.py` (1.0.12) | umgesetzt – nur Schaden |
-| – | Verlauf je Charakter, Schaden im Mittel, Wiederholung mit alter Ausrüstung | Companion `core/sim/history.py` (1.0.14) | umgesetzt – nur Companion |
-| – | `items` in der Anfrage (Name, Qualität, Stufe, Verzauberung aus dem Spiel); Charakteransicht mit Werten von wowsims und Wert je Platz | Addon `modules/simexport.lua` (1.1.22.0), Companion `gui/widgets/paperdoll.py`, `core/sim/value.py` (1.0.15) | umgesetzt |
-| – | `talentInfo` in der Anfrage (Namen/Beschreibungen aller Talente aus dem Spiel); Talentbäume ansehen, ändern und mit eigenen Talenten simmen | Addon `modules/simexport.lua` (1.1.23.0), Companion `core/sim/talents.py`, `gui/widgets/talenttree.py` (1.0.16) | umgesetzt – nur Companion-Verlauf |
+| – | Verlauf je Charakter, Schaden im Mittel, Wiederholung mit alter Ausrüstung | Companion `core/sim/history.py` (1.1.0) | umgesetzt – nur Companion |
+| – | `items` in der Anfrage (Name, Qualität, Stufe, Verzauberung aus dem Spiel); Charakteransicht mit Werten von wowsims und Wert je Platz | Addon `modules/simexport.lua` (1.1.22.0), Companion `gui/widgets/paperdoll.py`, `core/sim/value.py` (1.1.0) | umgesetzt |
+| – | `talentInfo` in der Anfrage (Namen/Beschreibungen aller Talente aus dem Spiel); Talentbäume ansehen, ändern und mit eigenen Talenten simmen | Addon `modules/simexport.lua` (1.1.22.0), Companion `core/sim/talents.py`, `gui/widgets/talenttree.py` (1.1.0) | umgesetzt – nur Companion-Verlauf |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
 Die Anfrage ist bewusst **keine** Nachricht der Warteschlange
@@ -77,7 +77,7 @@ WeintCodex_SavedData.sim = {
                      e = "+8 Beweglichkeit" },  -- Zeile „Verzaubert: …“ aus den Tooltipdaten
         ...
       },
-      talentInfo = {              -- Addon ab 1.1.23.0, nur zum Anzeigen; FEHLT bei älterem Addon
+      talentInfo = {              -- Addon ab 1.1.22.0, nur zum Anzeigen; FEHLT bei älterem Addon
         [134422] = { n = "Tödliche Aspekte",          -- Name (C_Traits.GetDefinitionInfo / Zaubername)
                      d = "Erhöht …" },                -- Beschreibung für Rang 1 (GetTraitDescription,
         ...                                           --   sonst C_Spell.GetSpellDescription)
@@ -131,7 +131,7 @@ Regeln, die beide Seiten einhalten müssen:
   damit; die Companion zeigt sie in Verlauf und Charakteransicht vor dem
   Namen aus dem Bestand und vor dem englischen Namen aus wowsims.
 - **`talentInfo` nennt alle Talente der Klasse**, auch ungelernte (seit
-  Addon 1.1.23.0), Schlüssel ist dieselbe `definitionID` wie in
+  Addon 1.1.22.0), Schlüssel ist dieselbe `definitionID` wie in
   `talents`. Einmal je Sitzung gelesen; `n` und `d` fehlen einzeln, wenn
   der Client schweigt. Nicht im `fingerprint`, gerechnet wird nie damit.
   Ohne `talentInfo` zeigt die Companion die englischen Namen von wowsims,
@@ -180,7 +180,7 @@ WeintCodex_CompanionSim = {
     ["Name-Realm"] = {
       ["fingerprint"] = "1a2b3c4d",  -- aus der Anfrage; weicht er ab: veraltet
       ["at"] = 1797428290,          -- gerechnet um (Unixzeit)
-      ["title"] = "Vergeltung – Heilig 14 · Schutz 6 · Vergeltung 31 (Schlachtzug)",  -- ab 1.0.13; davor "… – Standard – Schlachtzug"
+      ["title"] = "Vergeltung – Heilig 14 · Schutz 6 · Vergeltung 31 (Schlachtzug)",  -- ab 1.1.0; davor "… – Standard – Schlachtzug"
       ["spec"] = "SpecRetributionPaladin",
       ["variant"] = "raid",         -- "raid", "tank" (mit Heilmodell) oder "solo"
       ["talents"] = "050250002-501-05233011201301351",   -- wie gesimt
@@ -368,13 +368,13 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    übersetzt; vorgewählt ist die Vorlage mit demselben Hauptbaum und dem
    geringsten Abstand. Der Spieler kann eine andere wählen, „allein“
    (ein Ziel, 60 s) oder Schlachtzug, und 2 000/5 000/20 000 Durchläufe.
-   **Seit 1.0.13** heißen die Vorlagen nach dem, was sie einstellen
+   **Seit 1.1.0** heißen die Vorlagen nach dem, was sie einstellen
    (`Template.title`: Talentverteilung mit deutschen Baumnamen,
    Begleiter/Dämon aus den Klassenoptionen, dazu nur Zusätze, deren
    Bedeutung in wowsims nachgelesen ist – „turret“ = „bleibt auf
    Distanz“, siehe `EXTRA_LABELS`), nie nach den Testnamen von wowsims.
    Gerechnet wird weiter mit den Talenten aus dem Spiel.
-3a. **Kampf** (`core/sim/fight.py`, seit 1.0.13): „Schlachtzug“ und
+3a. **Kampf** (`core/sim/fight.py`, seit 1.1.0): „Schlachtzug“ und
    „Allein“ nehmen den Kampf der Vorlage. „Eigener Kampf“ geht von der
    Schlachtzug-Vorlage aus und setzt Dauer (30 s–5 min), Zahl der Ziele
    (1–10, Tanks immer 1 – weitere schlügen alle auf den Tank), Stufe des
@@ -398,7 +398,7 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    heraus und steht als Hinweis im Ergebnis.
 5. **Rechnen**: `POST /statWeightsAsync?requestId=…`, dann
    `/asyncProgress` abfragen; Abbrechen über `/abortById`.
-5a. **Schaden im Mittel** (seit 1.0.14): dieselbe Rechnung noch einmal als
+5a. **Schaden im Mittel** (seit 1.1.0): dieselbe Rechnung noch einmal als
    einfacher Sim (`/raidSimAsync`, `build.raid_request`), ohne Gewichte.
    Gemerkt werden Mittel und Standardfehler des Spielers (Schaden mit
    Begleiter, bei Heilern Heilung, bei Tanks auch Bedrohung und
@@ -406,12 +406,12 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    und das Ergebnis sagt es; die Gewichte bleiben gültig.
 6. **Merken und schreiben**: `sim_results.json`, danach
    `data/companion_sim.lua`.
-7. **Verlauf** (`core/sim/history.py`, seit 1.0.14): jeder Lauf zusätzlich
+7. **Verlauf** (`core/sim/history.py`, seit 1.1.0): jeder Lauf zusätzlich
    in `sim_history.json` im Ordner der Companion, höchstens 30 je
    Charakter – mit den Itemstrings, je Platz Name, Stufe, Verzauberung
    und Zufallswerte, wie wowsims sie kennt (englisch), den Talentrangen
    aus dem Spiel, Kampf und Mittelwerten. **Nichts davon geht ins Addon.**
-   Ergebnisse von vor 1.0.14 stehen aus `sim_results.json` als Eintrag
+   Ergebnisse von vor 1.1.0 stehen aus `sim_results.json` als Eintrag
    ohne Verzauberungen und Mittelwerte darin (`legacy`) und werden in den
    Verlauf geschrieben, wenn ein neuer Lauf sie ersetzt. Die Seite zeigt
    deutsche Gegenstandsnamen aus dem Bestand von WeintCodex
@@ -421,7 +421,7 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    Durchläufen von heute neu rechnen; so ein Lauf (`replayOf`) steht nur im
    Verlauf, `sim_results.json` und die Datei fürs Addon bleiben beim
    Ergebnis der angelegten Ausrüstung.
-8. **Charakteransicht** (seit 1.0.15, `gui/widgets/paperdoll.py`): die
+8. **Charakteransicht** (seit 1.1.0, `gui/widgets/paperdoll.py`): die
    Plätze wie im Charakterfenster um eine Karte mit Klassenwappen.
    Kein Modell und keine Symbole aus dem Spiel (Material von Blizzard).
    Die Werte in der Mitte rechnet wowsims (`/computeStats`, gemerkt als
@@ -433,7 +433,7 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    wowsims, Waffen-DPS nur an Waffenplätzen; Verzauberung, Effekte und
    Setboni nicht mitgerechnet – das steht dabei). Ein Gegenstand, den die
    Werttabelle nicht kennt, hat keinen Wert, keine 0.
-9. **Talente** (seit 1.0.16, `core/sim/talents.py`,
+9. **Talente** (seit 1.1.0, `core/sim/talents.py`,
    `gui/widgets/talenttree.py`): die drei Bäume eines Laufs mit Lage und
    Voraussetzungen aus wowsims (`layout` in `resources/wowsims/talents.json`,
    erzeugt von `scripts/import_wowsims.py`), Namen aus `talentInfo`.
