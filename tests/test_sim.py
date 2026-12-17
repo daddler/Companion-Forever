@@ -68,6 +68,80 @@ def test_requests_are_read_like_lua_reader_delivers_them():
     assert req.problems() == []
 
 
+def test_what_the_game_says_about_items_is_read_but_only_what_it_answered():
+    """Addon ab 1.1.22.0: Name, Qualität, Stufe, Verzauberungstext je Platz."""
+
+    req = parse_requests(saved(items={
+        "HeadSlot": {"n": "Löwenherzhelm", "q": 4, "l": 63, "e": "+8 Beweglichkeit"},
+        "NeckSlot": {"q": 0, "l": 0},          # Stufe 0 = keine Antwort, Qualität 0 = schlecht
+        "LegsSlot": "kaputt",
+    })).get("Testa-Realm")
+
+    assert req.items["HeadSlot"] == {"name": "Löwenherzhelm", "quality": 4, "ilvl": 63, "enchant": "+8 Beweglichkeit"}
+    assert req.items["NeckSlot"] == {"quality": 0}
+    assert "LegsSlot" not in req.items
+    assert parse_requests(saved()).get("Testa-Realm").items == {}      # älteres Addon
+
+
+def test_item_value_shows_the_way_and_knows_what_it_does_not_know():
+
+    from core.sim import value
+
+    table = {
+        "items": {
+            "1": "8|1|0||||Agility=20,Stamina=10",
+            "2": "8|13|4|50.5|||Strength=5",
+            "3": "8|1|0||40|e|",
+            "4": "8|12|0|||s|Stamina=5",
+        },
+        "suffixes": {"7": "Agility=2500"},
+    }
+    ep = {"Agility": 2.0, "Strength": 1.0, "MainHandDps": 3.0}
+    se = {"Agility": 0.1}
+
+    head = value.item_value(table, 1, 0, "HeadSlot", ep, se)
+    assert head["value"] == 40.0 and head["unweighted"] == ["Stamina"]
+    assert head["parts"] == [{"stat": "Agility", "amount": 20.0, "weight": 2.0, "value": 40.0}]
+    assert round(head["se"], 3) == 2.0
+
+    # Waffen-DPS nur in der Waffenhand, wie im Addon
+    weapon = value.item_value(table, 2, 0, "MainHandSlot", ep)
+    assert weapon["value"] == 50.5 * 3.0 + 5.0
+    assert value.item_value(table, 2, 0, "Trinket0Slot", ep)["value"] == 5.0
+
+    # Zufallssuffix wie wowsims: round(2500 * 40 / 10000) = 10
+    suffix = value.item_value(table, 3, -7, "HeadSlot", ep)
+    assert suffix["value"] == 20.0 and not suffix["unknownSuffix"] and suffix["effect"]
+    assert value.item_value(table, 3, 99, "HeadSlot", ep)["unknownSuffix"]
+
+    assert value.item_value(table, 4, 0, "Trinket0Slot", ep)["set"]
+    assert value.item_value(table, 5, 0, "HeadSlot", ep) is None          # unbekannt, nicht 0
+
+
+def test_character_stats_from_wowsims_without_zeros():
+
+    from core.sim import history
+
+    result = api_pb2.ComputeStatsResult()
+    me = result.raid_stats.parties.add().players.add()
+    me.talents_stats.stats.extend([0.0] * 40)
+    me.final_stats.stats.extend([0.0] * 40)
+    me.final_stats.pseudo_stats.extend([0.0] * 30)
+    me.talents_stats.stats[common_pb2.StatAgility] = 364
+    me.final_stats.stats[common_pb2.StatAgility] = 552
+    me.final_stats.stats[common_pb2.StatSpellDamage] = 33
+    me.final_stats.pseudo_stats[common_pb2.PseudoStatMeleeCritPercent] = 28.43
+    me.sets.append("Devilsaur Armor (2pc)")
+
+    stats = history.stats_of(result)
+
+    assert stats["plain"] == {"Agility": 364.0}
+    assert stats["final"] == {"Agility": 552.0, "SpellDamage": 33.0}
+    assert stats["pct"] == {"MeleeCritPercent": 28.43}
+    assert stats["sets"] == ["Devilsaur Armor (2pc)"]
+    assert history.stats_of(api_pb2.ComputeStatsResult()) == {}
+
+
 def test_unknown_is_not_empty():
     """Kein Talent gelesen (nil) ist etwas anderes als keine Talente ({})."""
 
@@ -516,6 +590,17 @@ class FakeServer:
             on_progress(1, 1)
         return fake_result(request)
 
+    def compute_stats(self, request):
+        if self.fail_raid:
+            raise wowsims.SimError(self.fail_raid)
+        result = api_pb2.ComputeStatsResult()
+        me = result.raid_stats.parties.add().players.add()
+        me.talents_stats.stats.extend([0.0] * 40)
+        me.final_stats.stats.extend([0.0] * 40)
+        me.talents_stats.stats[common_pb2.StatStrength] = 300
+        me.final_stats.stats[common_pb2.StatStrength] = 400
+        return result
+
     def raid_sim(self, request, on_progress=None, cancelled=None):
         self.raid_request = request
         if self.fail_raid:
@@ -610,6 +695,7 @@ def test_a_run_lands_in_the_history_with_gear_talents_and_damage(tmp_path):
     assert run["gearStrings"]["FeetSlot"].startswith("item:4242")
     assert run["talentText"].startswith("Heilig") and run["talentRanks"]
     assert run["fightText"].startswith("3 min")
+    assert run["stats"]["plain"] == {"Strength": 300.0} and run["stats"]["final"] == {"Strength": 400.0}
 
 
 def test_without_a_damage_measurement_there_is_no_zero(tmp_path):
@@ -620,7 +706,7 @@ def test_without_a_damage_measurement_there_is_no_zero(tmp_path):
 
     assert done["err"] == ""                           # die Gewichte gelten trotzdem
     run = history.read(tmp_path / "sim_history.json")["Testa-Realm"][0]
-    assert "metrics" not in run
+    assert "metrics" not in run and "stats" not in run
     assert any("Schaden im Mittel nicht gemessen" in w for w in run["warnings"])
 
 
@@ -859,6 +945,13 @@ def test_page_lists_requests_shows_results_and_marks_stale():
 
     assert page.stack.currentIndex() == 0          # noch nichts gelesen: Leerzustand
 
+    # Noch kein Sim: die Charakteransicht zeigt die Ausrüstung aus der Anfrage
+    fresh = request_for(catalog.template(RET), items={"HeadSlot": {"name": "Kopf aus dem Spiel", "quality": 3}})
+    page._on_loaded(service.SimOverview([fresh], {}))
+    assert page.doll.tiles["HeadSlot"].name.text() == "Kopf aus dem Spiel"
+    assert "kennt wowsims nicht" not in page.doll.tiles["FeetSlot"].name.text()
+    assert "Noch kein Sim" in page.doll.foot.text()
+
     template = catalog.template(RET)
 
     req = request_for(template)
@@ -947,7 +1040,11 @@ def test_page_shows_the_history_with_gear_and_replays_older_runs():
             "warnings": [], "wowsims": "v1.0.74", "class": "PALADIN", "talents": "", "fightText": "3 min · 1 Ziel"}
     now = dict(base, id="20-f1", at=20, fingerprint="f1", metrics={"dps": {"avg": 1234.5, "se": 2.0}},
                gearRows=[{"slot": "HeadSlot", "id": 1001, "known": True, "name": "Helm", "enchant": 7,
-                          "enchantName": "Glanz", "ilvl": 63}],
+                          "enchantName": "Glanz", "ilvl": 63},
+                         {"slot": "LegsSlot", "id": 1002, "known": True, "name": "Legs", "ilvl": 60,
+                          "game": {"name": "Beinschienen des Spiels", "quality": 4, "enchant": "+8 Ausdauer"}}],
+               stats={"plain": {"Strength": 300.0}, "final": {"Strength": 400.0}, "pct": {"MeleeCritPercent": 5.5},
+                      "sets": []},
                gearStrings={"HeadSlot": "item:1001:7:0:0:0:0:0:0:60"}, talentRanks={"1": 1})
     older = dict(base, id="10-f0", at=10, fingerprint="f0",
                  gearRows=[{"slot": "HeadSlot", "id": 1001, "known": True, "name": "Helm"},
@@ -959,7 +1056,8 @@ def test_page_shows_the_history_with_gear_and_replays_older_runs():
 
     page = SimPage(types.SimpleNamespace(state=types.SimpleNamespace(wow_path="/wow", addon_path=None)))
     page._on_loaded(service.SimOverview([req], store, runs={"Testa-Realm": [now, older, legacy]},
-                                        names={1001: "Helm der Probe"}))
+                                        names={1001: "Helm der Probe"},
+                                        items={"items": {"1002": "2|7|0||||Strength=10,Stamina=4"}}))
 
     assert page.runs.topLevelItemCount() == 3
     first = page.runs.topLevelItem(0)
@@ -970,6 +1068,24 @@ def test_page_shows_the_history_with_gear_and_replays_older_runs():
     assert page.gear.topLevelItem(0).text(1) == "Helm der Probe"          # deutscher Name aus dem Bestand
     assert page.gear.topLevelItem(0).text(3) == "Glanz"
     assert not page.replay_button.isEnabled()                            # angelegte Ausrüstung
+
+    # 1.0.15: Charakteransicht - das Spiel vor dem Bestand vor wowsims, Wert mit Rechenweg
+    from gui.theme.wow_colors import QUALITY_COLORS
+
+    assert page.views.currentIndex() == 4                                # erste Ansicht
+    legs = page.doll.tiles["LegsSlot"]
+    assert legs.name.text() == "Beinschienen des Spiels"
+    assert QUALITY_COLORS[4] in legs.name.styleSheet()
+    assert legs.sub.text() == "Stufe 60 · +8 Ausdauer"
+    assert legs.value.text() == "Wert 25,0 Angriffskraft"                # 10 Stärke × 2,5
+    assert "Stärke: 10 × 2,50 = 25,0" in legs.toolTip() and "Ohne Gewicht im Sim: Ausdauer" in legs.toolTip()
+    head = page.doll.tiles["HeadSlot"]
+    assert head.name.text() == "Helm der Probe" and head.value.text() == "" and head.value.isHidden()
+    assert "Kein Wert" in head.toolTip()                                  # Tabelle kennt ihn nicht
+    assert page.doll.tiles["FeetSlot"].name.text() == "leer"
+    assert "Schaden pro Sekunde: 1.234,5 ± 2,0" in page.doll.lines.text()
+    texts = [label.text() for label in page.doll._stat_labels]
+    assert "Stärke" in texts and "300" in texts and "400" in texts and "5,5 %" in texts
 
     page.runs.setCurrentItem(page.runs.topLevelItem(1))
     assert "Älterer Lauf" in page.result_head.text()

@@ -158,6 +158,20 @@ class SimRun:
             # Heilung und Bedrohung im Mittel. Scheitert er, fehlen sie im
             # Verlauf (unbekannt, nie 0); die Gewichte bleiben gültig.
             #
+            #
+            # 1.0.15: die Werte des Charakters, wie wowsims sie rechnet -
+            # für die Charakteransicht. Scheitert das, fehlen sie.
+            #
+            stats = {}
+            try:
+                from core.sim.pb import api_pb2
+
+                rs = sim_build.raid_request(built)
+                answer = server.compute_stats(api_pb2.ComputeStatsRequest(raid=rs.raid, encounter=rs.encounter))
+                stats = history.stats_of(answer)
+            except Exception as exc:  # eine Zugabe - der Sim gilt ohne sie
+                log.info("Werte des Charakters nicht gerechnet: %s", exc)
+
             metrics, metrics_note = {}, ""
             self._status("Miss Schaden im Mittel …")
             try:
@@ -178,7 +192,7 @@ class SimRun:
         if metrics_note:
             rec["warnings"].append(metrics_note)
 
-        item = history.entry(rec, self.request, built, db, metrics, replay_of=self.replay_of)
+        item = history.entry(rec, self.request, built, db, metrics, replay_of=self.replay_of, stats=stats)
         if self.replay_of:
             history.add(self.request.key, item, self._history_path)
             return item
@@ -222,7 +236,7 @@ _NO_FILE = Path("/nonexistent/sim_history.json")
 class SimOverview:
     """Was die Seite zeigt; gelesen im Thread des Laders."""
 
-    def __init__(self, characters=None, store=None, error: str = "", runs=None, names=None):
+    def __init__(self, characters=None, store=None, error: str = "", runs=None, names=None, items=None):
         self.characters = list(characters or [])
         self.store = dict(store or {})
         self.error = error
@@ -230,6 +244,8 @@ class SimOverview:
         # Gegenstandsnamen aus dem Bestand von WeintCodex (Nummer -> Name).
         self.runs = dict(runs if runs is not None else history.load(self.store, _NO_FILE))
         self.names = dict(names or {})
+        # 1.0.15: Werte der Gegenstände (core/sim/items.py) für den Rechenweg je Platz.
+        self.items = dict(items or {})
 
     def get(self, key: str):
         for c in self.characters:
@@ -251,7 +267,8 @@ def overview(wow_path, addon_path=None) -> SimOverview:
             names = inventory.load(wow_path).names
         except Exception:  # der Bestand ist eine Zugabe - ohne ihn englische Namen
             log.exception("Bestand für Gegenstandsnamen nicht lesbar")
-    return SimOverview(reqs.characters, store, reqs.error, runs=history.load(store), names=names)
+    return SimOverview(reqs.characters, store, reqs.error, runs=history.load(store), names=names,
+                       items=sim_items.load())
 
 
 def stale(request, record: dict | None) -> bool:

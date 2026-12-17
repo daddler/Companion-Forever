@@ -2,6 +2,27 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.0.15
+
+**Sim: Charakteransicht.** Unter „Ergebnisse“ steht jetzt zuerst dein
+Charakter wie im Charakterfenster des Spiels: links Kopf bis Handgelenke,
+rechts Hände bis Schmuck, unten die Waffen – jeder Platz mit Namen in
+der Farbe seiner Qualität, Gegenstandsstufe und Verzauberung. In der Mitte
+stehen Talentverteilung, Schaden pro Sekunde und die Werte des Charakters
+(Stärke, Beweglichkeit, Angriffskraft, Treffer, Krit …), einmal ohne Buffs
+und einmal im Kampf mit Buffs, dazu aktive Setboni. Ein 3D-Modell gibt es
+nicht: die Modelle gehören Blizzard und liegen nicht als Datei vor.
+
+**Sim: was ein Gegenstand wert ist – mit Rechenweg.** Jeder Platz zeigt,
+wie viel der Gegenstand nach deinen Statgewichten wert ist, und der
+Tooltip rechnet es vor, etwa „Beweglichkeit: 21 × 1,00 = 21,0“. Was nicht
+mitzählt (Verzauberung, Effekte, Setboni), steht dabei.
+
+**Deutsche Namen aus dem Spiel.** Mit WeintCodex ab 1.1.22.0 kommen Name,
+Qualität, Stufe und Verzauberung jedes angelegten Gegenstands direkt aus
+dem Spiel. Ältere Läufe und ältere Addons zeigen weiter die Namen aus dem
+Bestand oder auf Englisch.
+
 ## 1.0.14
 
 **Sim: jeder Lauf bleibt stehen.** Unter „Ergebnisse“ stehen links alle Sims

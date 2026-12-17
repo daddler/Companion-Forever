@@ -61,7 +61,7 @@ METRIC_LABELS = {
 # Aus einem Lauf
 # --------------------------------------------------
 
-def gear_rows(gear: dict, db) -> list[dict]:
+def gear_rows(gear: dict, db, game: dict | None = None) -> list[dict]:
     """
     Die gesimte Ausrüstung als Zeilen: Nummer, Verzauberung, Zufallswerte
     und - soweit wowsims sie kennt - Name, Stufe, Qualität. Was wowsims
@@ -77,8 +77,14 @@ def gear_rows(gear: dict, db) -> list[dict]:
             continue
         item_id, enchant, suffix = parsed
         row = {"slot": slot, "id": item_id, "item": gear[slot]}
+        # Was das Spiel selbst sagt (Addon ab 1.1.22.0): deutscher Name,
+        # Qualität, Stufe, Verzauberungstext - geht vor wowsims.
+        said = (game or {}).get(slot)
+        if said:
+            row["game"] = dict(said)
         data = db.items.get(item_id) if db is not None else None
-        row["known"] = data is not None
+        # Ohne Datenbank (Anzeige vor dem ersten Sim) weiß niemand, ob wowsims ihn kennt.
+        row["known"] = (data is not None) if db is not None else None
         if data:
             row["name"] = data.get("name") or ""
             if isinstance(data.get("quality"), int):
@@ -127,7 +133,50 @@ def metrics_of(result, iterations: int, template) -> dict:
     return out
 
 
-def entry(rec: dict, req, built, db, metrics: dict | None, replay_of: str = "") -> dict:
+# Werte für die Charakteransicht (1.0.15): Reihenfolge wie im Charakterfenster.
+STAT_ROWS = ["Strength", "Agility", "Stamina", "Intellect", "Spirit", "Armor", "Health", "Mana",
+             "AttackPower", "RangedAttackPower", "SpellDamage", "HealingPower", "HitRating", "CritRating",
+             "MP5", "DefenseRating", "DodgeRating", "ParryRating", "BlockRating", "BlockValue"]
+PSEUDO_ROWS = ["MeleeHitPercent", "MeleeCritPercent", "RangedHitPercent", "RangedCritPercent",
+               "SpellHitPercent", "SpellCritPercent", "DodgePercent", "ParryPercent", "BlockPercent"]
+
+
+def stats_of(result) -> dict:
+    """
+    ComputeStatsResult -> Werte des Spielers: `plain` nach Ausrüstung und
+    Talenten (ohne Buffs, wie das Charakterfenster ohne Buffs), `final` mit
+    Buffs und Verbrauchsgütern des Kampfs, `pct` Prozentwerte (nur mit
+    Buffs - wowsims rechnet sie nur am Ende), `sets` aktive Setboni.
+    Werte von 0 fehlen; ohne Antwort ist das Ergebnis leer.
+    """
+
+    from core.sim.pb import common_pb2
+
+    try:
+        me = result.raid_stats.parties[0].players[0]
+    except (AttributeError, IndexError):
+        return {}
+    stat = [v.name[len("Stat"):] for v in common_pb2.Stat.DESCRIPTOR.values]
+    pseudo = [v.name[len("PseudoStat"):] for v in common_pb2.PseudoStat.DESCRIPTOR.values]
+
+    def pick(values, names, wanted):
+        out = {}
+        for i, value in enumerate(values):
+            if i < len(names) and names[i] in wanted and value:
+                out[names[i]] = round(float(value), 2)
+        return out
+
+    out = {
+        "plain": pick(me.talents_stats.stats, stat, STAT_ROWS),
+        "final": pick(me.final_stats.stats, stat, STAT_ROWS),
+        "pct": pick(me.final_stats.pseudo_stats, pseudo, PSEUDO_ROWS),
+        "sets": [str(x) for x in me.sets],
+    }
+    return out if out["final"] else {}
+
+
+def entry(rec: dict, req, built, db, metrics: dict | None, replay_of: str = "",
+          stats: dict | None = None) -> dict:
     """Ein Eintrag des Verlaufs: das Ergebnis und alles, womit gerechnet wurde."""
 
     from core.sim import catalog
@@ -140,12 +189,14 @@ def entry(rec: dict, req, built, db, metrics: dict | None, replay_of: str = "") 
     out["talentText"] = catalog.tree_summary(t.cls, rec.get("talents") or "")
     out["talentRanks"] = {str(k): int(v) for k, v in (req.talents or {}).items()}
     out["race"] = req.race or ""
-    out["gearRows"] = gear_rows(req.gear, db)
+    out["gearRows"] = gear_rows(req.gear, db, getattr(req, "items", None))
     out["gearStrings"] = dict(req.gear or {})
     if metrics:
         out["metrics"] = metrics
     if replay_of:
         out["replayOf"] = replay_of
+    if stats:
+        out["stats"] = stats
     return out
 
 

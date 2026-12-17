@@ -65,6 +65,11 @@ class SimRequest:
     # [{"item": Itemstring, "slot": Platz, "clear": Platz oder ""}]
     candidates: list = field(default_factory=list)
 
+    # 1.0.15 (Addon ab 1.1.22.0): was das Spiel über die angelegten
+    # Gegenstände sagt - {Platz: {"name", "quality", "ilvl", "enchant"}},
+    # nur Angaben, die der Client beantwortet hat. Nur zum Anzeigen.
+    items: dict = field(default_factory=dict)
+
     @property
     def name(self) -> str:
         return self.key.split("-", 1)[0]
@@ -175,6 +180,22 @@ def parse_requests(saved) -> SimRequests:
                     if isinstance(v, dict) and _int(v.get("rank")) is not None:
                         req.professions[str(k)] = {"rank": _int(v.get("rank")), "max": _int(v.get("max"))}
             req.fingerprint = str(raw.get("fingerprint") or "")
+            items = raw.get("items")
+            if isinstance(items, dict):
+                for slot, info in items.items():
+                    if not isinstance(slot, str) or not isinstance(info, dict):
+                        continue
+                    entry = {}
+                    if isinstance(info.get("n"), str) and info["n"]:
+                        entry["name"] = info["n"]
+                    if _int(info.get("q")) is not None and _int(info.get("q")) >= 0:
+                        entry["quality"] = _int(info.get("q"))
+                    if _int(info.get("l")) and _int(info.get("l")) > 0:
+                        entry["ilvl"] = _int(info.get("l"))
+                    if isinstance(info.get("e"), str) and info["e"]:
+                        entry["enchant"] = info["e"]
+                    if entry:
+                        req.items[slot] = entry
             for c in _list(raw.get("candidates")):
                 if isinstance(c, dict) and isinstance(c.get("item"), str) and isinstance(c.get("slot"), str):
                     req.candidates.append({"item": c["item"], "slot": c["slot"],

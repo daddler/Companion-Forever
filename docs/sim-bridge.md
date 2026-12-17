@@ -25,6 +25,8 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | 3 | Vergleich im Tooltip (also auch in Taschen, Questbelohnungen, Links), Hinweis „neuer Sim empfohlen“ | Addon `modules/simresults.lua` (1.1.18.0) | umgesetzt – eigene Markierung an Taschenplätzen/Belohnungen **offen** |
 | 4 | Kandidaten in der Anfrage (Taschen, Auktionshaus), Reiter „Ausrüstung“ am Auktionshaus, gemessene Zeile im Tooltip | Addon `modules/simresults.lua`, `ui/simauction.lua` (1.1.18.0) | umgesetzt |
 | 4 | Bulk-Sim der Kandidaten gegen die gesimte Ausrüstung (`bulk` im Rückweg) | Companion `core/sim/build.py`, `core/sim/service.py` (1.0.12) | umgesetzt – nur Schaden |
+| – | Verlauf je Charakter, Schaden im Mittel, Wiederholung mit alter Ausrüstung | Companion `core/sim/history.py` (1.0.14) | umgesetzt – nur Companion |
+| – | `items` in der Anfrage (Name, Qualität, Stufe, Verzauberung aus dem Spiel); Charakteransicht mit Werten von wowsims und Wert je Platz | Addon `modules/simexport.lua` (1.1.22.0), Companion `gui/widgets/paperdoll.py`, `core/sim/value.py` (1.0.15) | umgesetzt |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
 Die Anfrage ist bewusst **keine** Nachricht der Warteschlange
@@ -67,6 +69,13 @@ WeintCodex_SavedData.sim = {
       talents = { [12345] = 3, ... },   -- C_Traits definitionID -> Rang; FEHLT = unbekannt
       professions = { tailoring = { rank = 300, max = 300 }, ... },  -- FEHLT = unbekannt
       fingerprint = "1a2b3c4d",   -- Prüfsumme über gear + talents
+      items = {                   -- Addon ab 1.1.22.0, nur zum Anzeigen; FEHLT bei älterem Addon
+        HeadSlot = { n = "Löwenherzhelm",   -- Name aus dem Link (Sprache des Clients)
+                     q = 4,                  -- Qualität (GetItemInfo / C_Item)
+                     l = 63,                 -- Gegenstandsstufe (GetDetailedItemLevelInfo)
+                     e = "+8 Beweglichkeit" },  -- Zeile „Verzaubert: …“ aus den Tooltipdaten
+        ...
+      },
       candidates = {              -- Phase 4, FEHLT = nichts zu messen; nicht im fingerprint
         { item = "item:11815:0:0:0:0:0:0", slot = "Trinket0Slot" },
         { item = "item:19019", slot = "MainHandSlot", clear = "SecondaryHandSlot" },
@@ -107,6 +116,14 @@ Regeln, die beide Seiten einhalten müssen:
   ältere Anfrage bleibt stehen, mit `level` darin.
 - **Ausschalten löscht `request`.** Eine liegengebliebene Anfrage eines
   ausgeschalteten Charakters gibt es nicht.
+- **`items` sagt nur, was der Client beantwortet hat** (seit Addon
+  1.1.22.0). Jedes der vier Felder fehlt einzeln, wenn der Client
+  schweigt – eine Stufe 0 oder ein leerer Name kommt nicht vor; die
+  Companion verwirft beides trotzdem. Die Angaben stehen **nicht** im
+  `fingerprint`: dieselbe Ausrüstung bleibt dieselbe, auch wenn der
+  Client einen Namen erst beim zweiten Mal nennt. Gerechnet wird nie
+  damit; die Companion zeigt sie in Verlauf und Charakteransicht vor dem
+  Namen aus dem Bestand und vor dem englischen Namen aus wowsims.
 
 Geschrieben wird die Anfrage 8 s nach dem Betreten der Welt, danach
 entprellt (2 s) bei `PLAYER_EQUIPMENT_CHANGED`, `PLAYER_LEVEL_UP`,
@@ -392,6 +409,18 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    Durchläufen von heute neu rechnen; so ein Lauf (`replayOf`) steht nur im
    Verlauf, `sim_results.json` und die Datei fürs Addon bleiben beim
    Ergebnis der angelegten Ausrüstung.
+8. **Charakteransicht** (seit 1.0.15, `gui/widgets/paperdoll.py`): die
+   Plätze wie im Charakterfenster um eine Karte mit Klassenwappen.
+   Kein Modell und keine Symbole aus dem Spiel (Material von Blizzard).
+   Die Werte in der Mitte rechnet wowsims (`/computeStats`, gemerkt als
+   `stats` im Verlauf): „ohne Buffs“ = nach Ausrüstung und Talenten,
+   „im Kampf“ = mit Buffs und Verbrauchsgütern des gewählten Kampfs;
+   Prozente gibt wowsims nur im Kampf. Je Platz steht der Wert nach den
+   Gewichten dieses Laufs mit Rechenweg im Tooltip (`core/sim/value.py`,
+   dieselbe Rechnung wie `SR.Score` im Addon: Menge × Gewicht, Suffix wie
+   wowsims, Waffen-DPS nur an Waffenplätzen; Verzauberung, Effekte und
+   Setboni nicht mitgerechnet – das steht dabei). Ein Gegenstand, den die
+   Werttabelle nicht kennt, hat keinen Wert, keine 0.
 
 ## Grenzen, die auch Phase 2–4 nicht aufheben
 

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QTreeWidget,
     QTreeWidgetItem,
@@ -48,7 +49,9 @@ from gui.pages.professions import muted_label, style_tree
 from gui.widgets.card import Card
 from gui.widgets.empty_state import EmptyState
 from gui.widgets.eyebrow import eyebrow_label
+from gui.widgets.paperdoll import PaperDoll
 from gui.widgets.segmented_control import SegmentedControl
+from gui.theme.restyle import restyle
 
 
 #
@@ -95,6 +98,11 @@ STAT_LABELS = {
     "Health": "Gesundheit",
     "Mana": "Mana",
     "ArmorNoMods": "Rüstung (ohne Boni)",
+    "ArcaneResistance": "Arkanwiderstand",
+    "FireResistance": "Feuerwiderstand",
+    "FrostResistance": "Frostwiderstand",
+    "NatureResistance": "Naturwiderstand",
+    "ShadowResistance": "Schattenwiderstand",
     "PhysicalDamage": "Körperlicher Schaden",
     "HP5": "Gesundheit alle 5 s",
     "MainHandDps": "DPS Waffenhand (je 1 DPS)",
@@ -144,6 +152,25 @@ def _number(value: float) -> str:
     """1234.5 -> "1.234,5" (deutsch)."""
 
     return f"{value:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _amount(value) -> str:
+    """Menge ohne unnötige Nachkommastellen: 12 -> "12", 34.52 -> "34,52"."""
+
+    if not isinstance(value, (int, float)):
+        return ""
+    if float(value).is_integer():
+        return f"{int(value):,}".replace(",", ".")
+    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+# Prozentwerte in der Charakteransicht (Namen der Pseudowerte von wowsims).
+PCT_LABELS = {
+    "MeleeHitPercent": "Treffer Nahkampf", "MeleeCritPercent": "Krit Nahkampf",
+    "RangedHitPercent": "Treffer Distanz", "RangedCritPercent": "Krit Distanz",
+    "SpellHitPercent": "Treffer Zauber", "SpellCritPercent": "Krit Zauber",
+    "DodgePercent": "Ausweichen", "ParryPercent": "Parieren", "BlockPercent": "Blocken",
+}
 
 
 def metric_text(metrics, key: str, short: bool = False) -> str:
@@ -400,7 +427,7 @@ class SimPage(Page):
 
         self.runs.setRootIsDecorated(False)
 
-        self.runs.setMinimumWidth(360)
+        self.runs.setMinimumWidth(300)
 
         self.runs.setMinimumHeight(200)
 
@@ -435,8 +462,10 @@ class SimPage(Page):
 
         right.addWidget(self.result_head)
 
+        # Wert = Index im Stapel; die Charakteransicht (1.0.15) liegt hinten,
+        # steht aber vorn und ist die erste Ansicht.
         self.view_switch = SegmentedControl([
-            ("Statgewichte", 0), ("Ausrüstung", 1), ("Talente", 2), ("Kampf", 3),
+            ("Charakter", 4), ("Statgewichte", 0), ("Liste", 1), ("Talente", 2), ("Kampf", 3),
         ])
 
         self.view_switch.valueChanged.connect(self._on_view)
@@ -504,6 +533,14 @@ class SimPage(Page):
 
         self.fight_text = self._text_view()
 
+        self.doll = PaperDoll()
+
+        self.views.addWidget(self.doll)
+
+        self.views.setCurrentIndex(4)
+
+        self.view_switch.setValue(4)
+
         right.addWidget(self.views, 1)
 
         self.result_foot = muted_label()
@@ -532,7 +569,30 @@ class SimPage(Page):
 
         column.addWidget(result, 4)
 
-        self.stack.addWidget(content)
+        #
+        # Seit 1.0.15 rollt die Seite: die Charakteransicht braucht die
+        # Höhe von acht Plätzen und den Waffen darunter.
+        #
+
+        scroll = QScrollArea()
+
+        scroll.setWidgetResizable(True)
+
+        scroll.setFrameShape(QScrollArea.NoFrame)
+
+        # Mit Auswahl: ein bloßes "background:transparent" erbt jedes Kind,
+        # auch der Akzentknopf "Sim starten" - der stand dann unsichtbar da.
+        restyle(scroll, "QScrollArea{background:transparent;border:none;}")
+
+        scroll.viewport().setAutoFillBackground(False)
+
+        content.setAutoFillBackground(False)
+
+        content.setMinimumHeight(1180)
+
+        scroll.setWidget(content)
+
+        self.stack.addWidget(scroll)
 
         self.addWidget(self.stack, 1)
 
@@ -1077,6 +1137,8 @@ class SimPage(Page):
             for label in (self.result_foot, self.weights_note, self.talents_text, self.fight_text):
                 label.setText("")
 
+            self._fill_doll(None, req)
+
             self._update_buttons()
 
             return
@@ -1111,6 +1173,8 @@ class SimPage(Page):
         self._fill_weights(run, req)
 
         self._fill_gear(run)
+
+        self._fill_doll(run, req)
 
         self._fill_talents(run)
 
@@ -1177,48 +1241,78 @@ class SimPage(Page):
 
         self.weights_note.setText("\n".join(note))
 
+    def _describe(self, row: dict, run: dict | None) -> dict:
+        """
+        Was über einen Platz bekannt ist, in der Rangfolge der Quellen:
+        das Spiel (Addon ab 1.1.22.0) vor dem Bestand von WeintCodex vor
+        wowsims (englisch). `english` sagt, ob ein englischer Name dasteht.
+        """
+
+        game = row.get("game") or {}
+
+        item_id = row.get("id")
+
+        german = game.get("name") or (self.data.names.get(item_id) if isinstance(item_id, int) else None)
+
+        english = False
+
+        if german:
+            name = german
+        elif row.get("name"):
+            name = row["name"] + (f" {row['suffixName']}" if row.get("suffixName") else "")
+            english = True
+        else:
+            name = f"Gegenstand {item_id}"
+
+        if row.get("known") is False:
+            name += " – kennt wowsims nicht, fehlte im Sim"
+
+        enchant_english = False
+
+        if game.get("enchant"):
+            enchant = game["enchant"]
+        elif row.get("enchantName"):
+            enchant, enchant_english = row["enchantName"], True
+        elif row.get("enchant"):
+            enchant = f"Nummer {row['enchant']} – kennt wowsims nicht"
+        elif run and run.get("legacy"):
+            enchant = "nicht gemerkt"
+        else:
+            enchant = ""
+
+        quality = game.get("quality") if isinstance(game.get("quality"), int) else row.get("quality")
+
+        ilvl = game.get("ilvl") if isinstance(game.get("ilvl"), int) else row.get("ilvl")
+
+        return {"name": name, "english": english, "enchant": enchant, "enchantEnglish": enchant_english,
+                "quality": quality if isinstance(quality, int) else None,
+                "ilvl": ilvl if isinstance(ilvl, int) else None}
+
     def _fill_gear(self, run: dict):
 
-        english = 0
+        english = enchant_english = 0
 
         for row in run.get("gearRows") or []:
 
-            item_id = row.get("id")
+            d = self._describe(row, run)
 
-            german = self.data.names.get(item_id) if isinstance(item_id, int) else None
+            english += d["english"]
 
-            if row.get("known") is False:
-                name = f"Gegenstand {item_id} – kennt wowsims nicht, fehlte im Sim"
-            elif german:
-                name = german
-            elif row.get("name"):
-                name = row["name"] + (f" {row['suffixName']}" if row.get("suffixName") else "")
-                english += 1
-            else:
-                name = f"Gegenstand {item_id}"
-
-            if row.get("enchantName"):
-                enchant = row["enchantName"]
-            elif row.get("enchant"):
-                enchant = f"Nummer {row['enchant']} – kennt wowsims nicht"
-            elif run.get("legacy"):
-                enchant = "nicht gemerkt"
-            else:
-                enchant = "–"
+            enchant_english += d["enchantEnglish"]
 
             item = QTreeWidgetItem([
                 history.SLOT_LABELS.get(row.get("slot"), row.get("slot") or "?"),
-                name,
-                str(row["ilvl"]) if isinstance(row.get("ilvl"), int) else "",
-                enchant,
+                d["name"],
+                str(d["ilvl"]) if d["ilvl"] else "",
+                d["enchant"] or "–",
             ])
 
-            tip = [row.get("item") or f"Gegenstand {item_id}"]
+            tip = [row.get("item") or f"Gegenstand {row.get('id')}"]
 
-            if isinstance(row.get("quality"), int):
-                tip.append("Qualität: " + history.QUALITY.get(row["quality"], str(row["quality"])))
+            if d["quality"] is not None:
+                tip.append("Qualität: " + history.QUALITY.get(d["quality"], str(d["quality"])))
 
-            if german and row.get("name"):
+            if not d["english"] and row.get("name"):
                 tip.append("In wowsims: " + row["name"])
 
             item.setToolTip(1, "\n".join(tip))
@@ -1233,16 +1327,172 @@ class SimPage(Page):
         if english:
             notes.append(
                 f"{english} Name(n) auf Englisch aus der Datenbank von wowsims – deutsche Namen "
-                "kommen aus dem Bestand von WeintCodex, sobald der Gegenstand dort gesehen wurde."
+                "schickt WeintCodex ab 1.1.22.0 mit der Sim-Anfrage, sonst kommen sie aus dem "
+                "Bestand, sobald der Gegenstand dort gesehen wurde."
             )
 
-        if any(row.get("enchantName") for row in run.get("gearRows") or []):
-            notes.append("Verzauberungen heißen wie in wowsims (Englisch).")
+        if enchant_english:
+            notes.append(f"{enchant_english} Verzauberung(en) heißen wie in wowsims (Englisch).")
 
         if run.get("legacy"):
             notes.append("Vor Companion 1.0.14 gerechnet: nur die Gegenstandsnummern sind gemerkt.")
 
         self._gear_notes = notes
+
+    def _fill_doll(self, run: dict | None, req):
+        """Die Charakteransicht: Plätze ringsum, Werte in der Mitte."""
+
+        from core.sim import value as sim_value
+        from gui.theme.wow_colors import QUALITY_COLORS
+
+        rows = run.get("gearRows") if run else None
+
+        if rows is None and req is not None:
+            # Noch kein Lauf: die angelegte Ausrüstung aus der Anfrage.
+            rows = history.gear_rows(req.gear, None, req.items)
+
+        ep = (run or {}).get("ep") or {}
+
+        se = (run or {}).get("se") or {}
+
+        ref = (run or {}).get("ref") or ""
+
+        slots = {}
+
+        total, counted = 0.0, 0
+
+        for row in rows or []:
+
+            slot = row.get("slot")
+
+            d = self._describe(row, run)
+
+            sub = " · ".join(x for x in (f"Stufe {d['ilvl']}" if d["ilvl"] else "", d["enchant"]) if x)
+
+            info = {
+                "caption": history.SLOT_LABELS.get(slot, slot),
+                "name": d["name"],
+                "color": QUALITY_COLORS.get(d["quality"]) if d["quality"] is not None else None,
+                "sub": sub,
+            }
+
+            tip = [d["name"]]
+
+            if d["quality"] is not None:
+                tip.append("Qualität: " + history.QUALITY.get(d["quality"], str(d["quality"])))
+
+            if d["enchant"]:
+                tip.append("Verzauberung: " + d["enchant"] + (" (wowsims, englisch)" if d["enchantEnglish"] else ""))
+
+            worth = sim_value.item_value(self.data.items, row.get("id"), row.get("suffix") or 0, slot, ep, se) \
+                if ep and isinstance(row.get("id"), int) else None
+
+            if worth is not None and worth["parts"]:
+
+                total += worth["value"]
+
+                counted += 1
+
+                info["value"] = f"Wert {_number(worth['value'])} {stat_label(ref)}"
+
+                tip.append("")
+
+                tip.append(f"Rechenweg – so viel wie {_number(worth['value'])} Punkte {stat_label(ref)}:")
+
+                for part in worth["parts"]:
+                    weight = f"{part['weight']:.2f}".replace(".", ",")
+                    tip.append(f"  {stat_label(part['stat'])}: {_amount(part['amount'])} × "
+                               f"{weight} = {_number(part['value'])}")
+
+                if worth["se"]:
+                    tip.append(f"  Unsicherheit ± {_number(worth['se'])}")
+
+            elif ep and worth is None:
+                tip.append("")
+                tip.append("Kein Wert: die Werte dieses Gegenstands kennt die Companion nicht.")
+
+            if worth is not None:
+
+                if worth["unweighted"]:
+                    tip.append("Ohne Gewicht im Sim: " + ", ".join(stat_label(x) for x in worth["unweighted"]))
+
+                if worth["unknownSuffix"]:
+                    tip.append("Zufallswerte unbekannt – nur die festen Werte gerechnet.")
+
+                extra = [x for x, on in (("Effekt (Proc/Benutzen)", worth["effect"]), ("Setbonus", worth["set"])) if on]
+
+                if extra:
+                    tip.append("Nicht bewertet: " + ", ".join(extra) + " – steckt in keinem Gewicht.")
+
+                if d["enchant"]:
+                    tip.append("Die Verzauberung ist im Wert nicht mitgerechnet.")
+
+            info["tip"] = "\n".join(tip)
+
+            slots[slot] = info
+
+        for slot, label in history.SLOT_LABELS.items():
+            slots.setdefault(slot, {"caption": label})
+
+        self.doll.set_data(slots, self._doll_center(run, req, total if counted else None))
+
+    def _doll_center(self, run: dict | None, req, total) -> dict:
+
+        token = (req.class_token if req else "") or service.results.class_of(run or {})
+
+        cls_name = token.capitalize() if token else ""
+
+        center = {"class": cls_name, "title": req.name if req else "", "lines": []}
+
+        parts = [f"Stufe {req.level}" if req and req.level else "", catalog.class_label(token) if token else ""]
+
+        center["subtitle"] = " · ".join(p for p in parts if p)
+
+        if run:
+
+            if run.get("talentText"):
+                center["lines"].append(run["talentText"])
+
+            measured = metric_text(run.get("metrics"), "dps")
+
+            center["lines"].append(f"Schaden pro Sekunde: {measured}" if measured else "Schaden pro Sekunde: nicht gemessen")
+
+            if total is not None:
+                center["lines"].append(f"Ausrüstung zusammen: Wert {_number(total)} {stat_label(run.get('ref') or '')}")
+
+        stats = (run or {}).get("stats") or {}
+
+        rows = []
+
+        for name in history.STAT_ROWS:
+            plain, final = (stats.get("plain") or {}).get(name), (stats.get("final") or {}).get(name)
+            if plain or final:
+                rows.append((stat_label(name), _amount(plain) if plain else "–", _amount(final) if final else "–"))
+
+        for name in history.PSEUDO_ROWS:
+            pct = (stats.get("pct") or {}).get(name)
+            if pct:
+                rows.append((PCT_LABELS.get(name, name), "", f"{_number(pct)} %"))
+
+        center["stats"] = rows
+
+        foot = []
+
+        if stats.get("sets"):
+            foot.append("Setboni: " + ", ".join(stats["sets"]) + " (Namen aus wowsims)")
+
+        if run and not stats:
+            foot.append("Werte des Charakters: für diesen Lauf nicht gerechnet (vor Companion 1.0.15).")
+        elif stats:
+            foot.append("Werte wie wowsims sie rechnet – „im Kampf“ mit Buffs und Verbrauchsgütern dieses Kampfs. "
+                        "Prozente rechnet wowsims nur im Kampf.")
+
+        if not run:
+            foot.append("Noch kein Sim: die Plätze zeigen die Ausrüstung aus der Anfrage, ohne Werte.")
+
+        center["foot"] = "\n".join(foot)
+
+        return center
 
     def _fill_talents(self, run: dict):
 

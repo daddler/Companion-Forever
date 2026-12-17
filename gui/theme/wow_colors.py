@@ -47,6 +47,24 @@ CLASS_COLORS: dict[str, str] = {
 
 
 #
+# Qualität eines Gegenstands (0 schlecht … 5 legendär) - die Farben, die
+# das Spiel selbst für Gegenstandsnamen benutzt. Unbekannte Qualität
+# bekommt keine dieser Farben, sondern die gedämpfte Schrift.
+#
+
+QUALITY_COLORS: dict[int, str] = {
+
+    0: "#9D9D9D",
+    1: "#FFFFFF",
+    2: "#1EFF00",
+    3: "#0070DD",
+    4: "#A335EE",
+    5: "#FF8000",
+
+}
+
+
+#
 # --------------------------------------------------
 # Deutsche Bezeichnungen
 # --------------------------------------------------

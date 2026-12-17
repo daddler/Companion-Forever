@@ -202,6 +202,16 @@ class Server:
 
         return self._run_async("/statWeightsAsync", "final_weight_result", request, on_progress, cancelled, poll)
 
+    def compute_stats(self, request):
+        """Werte des Charakters (1.0.15, Charakteransicht); gibt ComputeStatsResult zurück."""
+
+        from core.sim.pb import api_pb2
+
+        result = self.post("/computeStats", request, api_pb2.ComputeStatsResult())
+        if (result.error_result or "").strip():
+            raise SimError("wowsims meldet: " + result.error_result.strip().splitlines()[0])
+        return result
+
     def raid_sim(self, request, on_progress=None, cancelled=None, poll: float = 0.5):
         """Einfacher Sim (1.0.14: Durchschnittswerte im Verlauf); gibt RaidSimResult zurück."""
 
