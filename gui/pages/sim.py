@@ -44,6 +44,8 @@ from core.sim import catalog, history, service, wowsims
 from core.sim import fight as sim_fight
 from core.sim import hunter as sim_hunter
 from core.sim import watch as sim_watch
+from core.sim import profiles as sim_profiles
+from core.sim import results as sim_results
 from core.sim.requests import SIM_LEVEL
 from gui.controllers.saved_loader import SavedDataLoader
 from gui.pages._page import Page
@@ -328,6 +330,38 @@ class SimPage(Page):
 
         controls.addWidget(eyebrow_label("RECHNEN"))
 
+        #
+        # 1.6.0: Name des Profils (core/sim/profiles.py). Vorgeschlagen:
+        # das Profil mit denselben Talenten, sonst der Hauptbaum.
+        #
+        prow = QWidget()
+
+        pline = QHBoxLayout(prow)
+
+        pline.setContentsMargins(0, 0, 0, 0)
+
+        plabel = muted_label()
+
+        plabel.setText("Speichern als Profil")
+
+        pline.addWidget(plabel)
+
+        self.profile_box = QComboBox()
+
+        self.profile_box.setEditable(True)
+
+        self.profile_box.setInsertPolicy(QComboBox.NoInsert)
+
+        self.profile_box.setToolTip(
+            "Unter diesem Namen steht der Sim im Spiel. Ein gleichnamiges Profil wird ersetzt.\n"
+            "Mehrere Profile, etwa für zwei Skillungen: WeintCodex nimmt im Spiel von selbst das "
+            "Profil, das zu deinen gerade gelernten Talenten passt."
+        )
+
+        pline.addWidget(self.profile_box, 1)
+
+        controls.addWidget(prow)
+
         row = QWidget()
 
         line = QHBoxLayout(row)
@@ -468,6 +502,85 @@ class SimPage(Page):
         controls.addWidget(self.status)
 
         column.addWidget(controls)
+
+        #
+        # 1.6.0: Profile des Charakters
+        #
+
+        pcard = Card()
+
+        pcard.addWidget(eyebrow_label("PROFILE"))
+
+        self.profile_tree = QTreeWidget()
+
+        self.profile_tree.setColumnCount(4)
+
+        self.profile_tree.setHeaderLabels(["Profil", "Talente", "Gerechnet", "Im Spiel"])
+
+        self.profile_tree.setRootIsDecorated(False)
+
+
+        style_tree(self.profile_tree)
+
+        phead = self.profile_tree.header()
+
+        phead.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+
+        phead.setSectionResizeMode(1, QHeaderView.Stretch)
+
+        for i in (2, 3):
+            phead.setSectionResizeMode(i, QHeaderView.ResizeToContents)
+
+        self.profile_tree.currentItemChanged.connect(lambda *_: self._update_profile_buttons())
+
+        pcard.addWidget(self.profile_tree)
+
+        brow = QWidget()
+
+        bline = QHBoxLayout(brow)
+
+        bline.setContentsMargins(0, 0, 0, 0)
+
+        self.profile_default = QPushButton("Als Standard")
+
+        self.profile_default.setToolTip(
+            "Der Standard gilt im Spiel, wenn kein Profil zu deinen Talenten passt – oder mehrere."
+        )
+
+        self.profile_default.clicked.connect(self._profile_make_default)
+
+        self.profile_rename = QPushButton("Umbenennen")
+
+        self.profile_rename.clicked.connect(self._profile_rename)
+
+        self.profile_delete = QPushButton("Löschen")
+
+        self.profile_delete.clicked.connect(self._profile_delete)
+
+        for b in (self.profile_default, self.profile_rename, self.profile_delete):
+            b.setObjectName("secondary")
+            b.setCursor(Qt.PointingHandCursor)
+            bline.addWidget(b)
+
+        bline.addStretch(1)
+
+        pcard.addWidget(brow)
+
+        self.profile_note = muted_label()
+
+        self.profile_note.setWordWrap(True)
+
+        self.profile_note.setText(
+            "WeintCodex nimmt im Spiel das Profil, dessen Talente zu deinen gerade gelernten passen – "
+            "umskillen genügt, umschalten musst du nichts. Der Standard gilt nur, wenn keines oder "
+            "mehrere passen. Im Spiel sichtbar nach /reload."
+        )
+
+        pcard.addWidget(self.profile_note)
+
+        self.profile_card = pcard
+
+        column.addWidget(pcard)
 
         #
         # Ergebnisse: links jeder Lauf, rechts der gewählte (1.5.0)
@@ -1002,7 +1115,7 @@ class SimPage(Page):
 
         for req in self._eligible():
 
-            record = self.data.store.get(req.key)
+            record = sim_profiles.for_request(self.data.profiles, self.data.store, req.key, req)
 
             if req.enabled is False:
                 state = "ausgeschaltet"
@@ -1066,6 +1179,8 @@ class SimPage(Page):
     def _on_selected(self):
 
         self._fill_templates()
+
+        self._fill_profiles()
 
         self._show_result()
 
@@ -1170,6 +1285,8 @@ class SimPage(Page):
 
         store_rec = self.data.store.get(req.key) if req else None
 
+        profs = self._profile_recs(req)
+
         keep = getattr(self, "_select_run", None)
 
         if keep is None and self.runs.currentItem() is not None:
@@ -1210,9 +1327,11 @@ class SimPage(Page):
                 tip.append("Schaden im Mittel nicht gemessen" +
                            (" (vor 1.5.0 gerechnet)." if run.get("legacy") else "."))
 
-            if history.is_current(run, store_rec):
+            shown = next((p for p in profs if history.is_current(run, p)), None)
 
-                tip.append("Dieses Ergebnis steht im Spiel.")
+            if shown is not None:
+
+                tip.append(f"Steht im Spiel als Profil „{sim_profiles.name_of(shown)}“.")
 
                 for col in range(3):
                     f = item.font(col)
@@ -1288,11 +1407,14 @@ class SimPage(Page):
                         "Kampf vor. Steht nur hier, nicht im Spiel.")
         elif run.get("replayOf"):
             head.append("Wiederholung mit einer früheren Ausrüstung – steht nur hier, nicht im Spiel.")
-        elif history.is_current(run, store_rec):
+        elif any(history.is_current(run, p) for p in self._profile_recs(req)):
+            shown = next(p for p in self._profile_recs(req) if history.is_current(run, p))
+            name = sim_profiles.name_of(shown)
             if service.stale(req, run):
-                head.append("Steht im Spiel. Ausrüstung oder Talente haben sich seitdem geändert – neu rechnen.")
+                head.append(f"Dieses Ergebnis steht im Spiel als Profil „{name}“. Ausrüstung oder Talente "
+                            "haben sich seitdem geändert – neu rechnen.")
             else:
-                head.append("Dieses Ergebnis steht im Spiel.")
+                head.append(f"Dieses Ergebnis steht im Spiel als Profil „{name}“.")
         else:
             head.append("Älterer Lauf – im Spiel steht ein neuerer.")
 
@@ -1808,6 +1930,11 @@ class SimPage(Page):
 
         running = self.run is not None
 
+        self.profile_box.setEnabled(not running)
+
+        if hasattr(self, "profile_tree"):
+            self._update_profile_buttons()
+
         req = self._selected()
 
         self.start_button.setVisible(not running)
@@ -1861,6 +1988,219 @@ class SimPage(Page):
                 self.status.setText(" ".join(problems))
 
         self._update_talent_sim()
+
+    # --------------------------------------------------
+    # 1.6.0: Profile
+    # --------------------------------------------------
+
+    def _profile_recs(self, req) -> list:
+
+        if req is None:
+            return []
+
+        return sim_profiles.of(getattr(self.data, "profiles", {}), self.data.store, req.key)
+
+    def _profile_name(self) -> str:
+
+        return sim_profiles.clean_name(self.profile_box.currentText())
+
+    def _fill_profiles(self):
+        """Nur zeichnen: Profile aus dem schon gelesenen Stand."""
+
+        req = self._selected()
+
+        profs = self._profile_recs(req)
+
+        data = getattr(self.data, "profiles", {})
+
+        keep = self.profile_tree.currentItem().data(0, Qt.UserRole) if self.profile_tree.currentItem() else None
+
+        self.profile_tree.blockSignals(True)
+
+        self.profile_tree.clear()
+
+        self.profile_box.clear()
+
+        current = None
+
+        if req is not None:
+
+            active = sim_profiles.active_name(self.data.store, req.key)
+
+            now = sim_profiles.for_request(data, self.data.store, req.key, req)
+
+            cls = catalog.CLASS_FILES.get(req.class_token.upper(), "")
+
+            for rec in profs:
+
+                name = sim_profiles.name_of(rec)
+
+                where = []
+
+                if name.casefold() == active.casefold():
+                    where.append("Standard")
+
+                if req.tfp and rec.get("tfp") == req.tfp:
+                    where.append("passt zur Skillung")
+
+                if now is not None and sim_profiles.name_of(now).casefold() == name.casefold():
+                    where.append("gilt jetzt")
+
+                talents = catalog.tree_summary(cls, rec.get("talents") or "") if cls and rec.get("talents") else "?"
+
+                when = time.strftime("%d.%m. %H:%M", time.localtime(rec.get("at") or 0))
+
+                item = QTreeWidgetItem([name, talents, when, " · ".join(where) or "–"])
+
+                item.setData(0, Qt.UserRole, name)
+
+                item.setToolTip(0, rec.get("title") or name)
+
+                if rec.get("tfp") is None and sim_profiles.name_of(rec):
+                    item.setToolTip(3, "Ohne Talentabdruck (vor WeintCodex 1.1.24.0 gerechnet): im Spiel "
+                                       "nur über den eigenen Abdruck des Addons zuzuordnen, sonst als Standard.")
+
+                self.profile_tree.addTopLevelItem(item)
+
+                self.profile_box.addItem(name)
+
+                if name == keep:
+                    current = item
+
+            base = service.default_profile_name(req)
+
+            self.profile_box.setEditText(sim_profiles.suggest(data, self.data.store, req.key, req, base))
+
+        if current is None and self.profile_tree.topLevelItemCount():
+            current = self.profile_tree.topLevelItem(0)
+
+        self.profile_tree.setCurrentItem(current)
+
+        self.profile_tree.blockSignals(False)
+
+        self.profile_card.setVisible(bool(profs))
+
+        # So hoch wie die Zeilen (höchstens sechs), kein leerer Kasten.
+        rows = max(1, min(6, self.profile_tree.topLevelItemCount()))
+
+        first = self.profile_tree.topLevelItem(0)
+
+        row_h = self.profile_tree.visualItemRect(first).height() if first is not None else 0
+
+        row_h = row_h if row_h > 0 else self.profile_tree.fontMetrics().height() + 8
+
+        self.profile_tree.setFixedHeight(self.profile_tree.header().sizeHint().height() + rows * row_h + 6)
+
+        self._update_profile_buttons()
+
+    def _selected_profile(self) -> str:
+
+        item = self.profile_tree.currentItem()
+
+        return item.data(0, Qt.UserRole) if item is not None else ""
+
+    def _update_profile_buttons(self):
+
+        name = self._selected_profile()
+
+        req = self._selected()
+
+        idle = self.run is None
+
+        active = sim_profiles.active_name(self.data.store, req.key) if req else ""
+
+        self.profile_default.setEnabled(idle and bool(name) and name.casefold() != active.casefold())
+
+        self.profile_rename.setEnabled(idle and bool(name))
+
+        self.profile_delete.setEnabled(idle and bool(name))
+
+    def _change_profiles(self, change) -> bool:
+        """
+        Profile ändern: von der Platte lesen, ändern, beides speichern und
+        die Datei fürs Addon neu schreiben. Ein Klick, kein refresh().
+        """
+
+        req = self._selected()
+
+        if req is None or self.run is not None:
+            return False
+
+        store = sim_results.load_store()
+
+        data = sim_profiles.load()
+
+        try:
+            data, store = change(data, store, req.key)
+
+        except (KeyError, ValueError) as exc:
+            self.status.setText(str(exc).strip("'\""))
+            return False
+
+        sim_results.save_store(store)
+
+        sim_profiles.save(data)
+
+        written = sim_results.write_addon_file(getattr(self.manager.state, "addon_path", None), store,
+                                               profiles=data)
+
+        self.data.store = store
+
+        self.data.profiles = data
+
+        self.status.setText("Gespeichert – im Spiel nach /reload." if written
+                            else "Gespeichert, aber die Datei fürs Addon konnte nicht geschrieben werden.")
+
+        self.refresh()
+
+        return True
+
+    def _profile_make_default(self):
+
+        name = self._selected_profile()
+
+        if name:
+            self._change_profiles(lambda d, s, k: (d, sim_profiles.activate(d, s, k, name)))
+
+    def _profile_rename(self, new: str | None = None):
+
+        old = self._selected_profile()
+
+        if not old:
+            return
+
+        if new is None:
+
+            from PySide6.QtWidgets import QInputDialog
+
+            new, ok = QInputDialog.getText(self, "Profil umbenennen", "Neuer Name:", text=old)
+
+            if not ok:
+                return
+
+        self._change_profiles(lambda d, s, k: sim_profiles.rename(d, s, k, old, new))
+
+    def _profile_delete(self, confirmed: bool = False):
+
+        name = self._selected_profile()
+
+        if not name:
+            return
+
+        if not confirmed:
+
+            from PySide6.QtWidgets import QMessageBox
+
+            answer = QMessageBox.question(
+                self, "Profil löschen",
+                f"Profil „{name}“ löschen? Der Lauf bleibt im Verlauf, im Spiel steht das Profil nach "
+                "/reload nicht mehr.",
+            )
+
+            if answer != QMessageBox.Yes:
+                return
+
+        self._change_profiles(lambda d, s, k: sim_profiles.delete(d, s, k, name))
 
     def _on_auto(self, on: bool):
 
@@ -1950,6 +2290,7 @@ class SimPage(Page):
             replay_of=replay_of,
             label=label,
             pet=self._pet_choice() if req.class_token.upper() == "HUNTER" else sim_hunter.GAME,
+            profile="" if replay_of else self._profile_name(),
             status=self.simStatus.emit,
             progress=self.simProgress.emit,
             finished=self.simFinished.emit,
@@ -1996,6 +2337,8 @@ class SimPage(Page):
         else:
 
             self.data.store[self._run_key] = record
+
+            self.data.profiles = sim_profiles.load()
 
             self._remember(record)
 

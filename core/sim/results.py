@@ -180,6 +180,8 @@ def record(req, built, summary: dict, iterations: int) -> dict:
     kind = "eigener Kampf" if custom else ("allein" if t.variant == "solo" else "Schlachtzug")
     return {
         "fingerprint": req.fingerprint,
+        # 1.6.0: Talentabdruck des Addons - Codex wählt damit das Profil.
+        **({"tfp": req.tfp} if getattr(req, "tfp", "") else {}),
         "at": int(time.time()),
         "template": t.id,
         "title": f"{t.title} ({kind})",
@@ -248,7 +250,8 @@ def class_of(rec: dict) -> str:
     return files.get(catalog.SPEC_CLASS.get(str(rec.get("spec") or ""), ""), "")
 
 
-def render(results: dict, written_at: int | None = None, items: dict | None = None) -> str:
+def render(results: dict, written_at: int | None = None, items: dict | None = None,
+           profiles: dict | None = None) -> str:
     """
     Der ganze Rückweg. `items` ist die Gegenstandstabelle aus
     core/sim/items.py; mitgeschrieben werden nur Gegenstände, die eine
@@ -265,8 +268,22 @@ def render(results: dict, written_at: int | None = None, items: dict | None = No
         "writtenAt": int(written_at if written_at is not None else time.time()),
         "results": {k: _for_addon(v) for k, v in sorted(results.items())},
     }
+    #
+    # 1.6.0: alle Profile je Charakter - nur, wo es mehr als das eine gibt,
+    # das schon unter `results` steht (Codex ab 1.1.24.0 wählt nach Talenten).
+    #
+    if profiles:
+        from core.sim import profiles as sim_profiles
+
+        listed = {}
+        for key in sorted(set(profiles) | set(results)):
+            mine = sim_profiles.of(profiles, results, key)
+            if len(mine) > 1:
+                listed[key] = [dict(_for_addon(r), profile=sim_profiles.name_of(r)) for r in mine]
+        if listed:
+            body["profiles"] = listed
     mask = 0
-    for rec in results.values():
+    for rec in list(results.values()) + [r for v in (profiles or {}).values() for r in v]:
         class_id = CLASS_IDS.get(class_of(rec))
         if class_id:
             mask |= 1 << class_id
@@ -291,7 +308,9 @@ def _for_addon(rec: dict) -> dict:
             "ep", "se", "split", "gear", "bulk", "warnings", "raceFallback", "wowsims", "class",
             # 1.6.0: womit der Jäger gerechnet wurde - Codex (ab 1.1.24.0) weiß
             # dann, dass das Ergebnis Tier/Munition/Köcher kannte.
-            "hunter")
+            "hunter",
+            # 1.6.0: Name des Profils und Talentabdruck (core/sim/profiles.py).
+            "profile", "tfp")
     out = {k: rec[k] for k in keep if k in rec}
     # Leere Hinweise und "nicht ersetzt" fehlen, statt als {} / false dazustehen.
     if not out.get("warnings"):
@@ -307,7 +326,7 @@ def _without_time(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if '["writtenAt"]' not in line)
 
 
-def write_addon_file(addon_path, results: dict, items: dict | None = None) -> bool:
+def write_addon_file(addon_path, results: dict, items: dict | None = None, profiles: dict | None = None) -> bool:
     """
     Schreibt data/companion_sim.lua, wenn sich der Inhalt geändert hat.
     True, wenn danach der aktuelle Stand dort liegt.
@@ -322,7 +341,7 @@ def write_addon_file(addon_path, results: dict, items: dict | None = None) -> bo
         from core.sim import items as sim_items
 
         items = sim_items.load()
-    content = render(results, items=items)
+    content = render(results, items=items, profiles=profiles)
     try:
         current = target.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):

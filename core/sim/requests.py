@@ -86,6 +86,11 @@ class SimRequest:
     # älteres Addon) - die Anfrage kam dann von selbst (Abmelden, Teilewechsel).
     asked: int | None = None
 
+    # 1.6.0 (Addon ab 1.1.24.0): Talentabdruck der Anfrage - derselbe, den
+    # WeintCodex im Spiel bildet, um das passende Sim-Profil zu finden
+    # (core/sim/profiles.py). "" bei älterem Addon.
+    tfp: str = ""
+
     @property
     def name(self) -> str:
         return self.key.split("-", 1)[0]
@@ -218,6 +223,7 @@ def parse_requests(saved) -> SimRequests:
                     if isinstance(v, dict) and _int(v.get("rank")) is not None:
                         req.professions[str(k)] = {"rank": _int(v.get("rank")), "max": _int(v.get("max"))}
             req.fingerprint = str(raw.get("fingerprint") or "")
+            req.tfp = str(raw.get("tfp") or "") if isinstance(raw.get("tfp"), str) else ""
             items = raw.get("items")
             if isinstance(items, dict):
                 for slot, info in items.items():

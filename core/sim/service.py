@@ -35,7 +35,9 @@ def announce(addon_path) -> bool:
     if not wowsims.supported():
         return False
     try:
-        return results.write_addon_file(addon_path, results.load_store())
+        from core.sim import profiles as sim_profiles
+
+        return results.write_addon_file(addon_path, results.load_store(), profiles=sim_profiles.load())
     except Exception as exc:  # nie den Start der App stören
         log.warning(f"Sim-Rückweg nicht geschrieben: {exc}")
         return False
@@ -46,7 +48,7 @@ class SimRun:
     def __init__(self, request, template_id: str | None, solo: bool, iterations: int, addon_path,
                  status=None, progress=None, finished=None, server_factory=None, store_path=None,
                  installer=None, items_path=None, fight=None, replay_of: str = "", label: str = "",
-                 pet: str = "game"):
+                 pet: str = "game", profile: str = ""):
         self.request = request
         self.template_id = template_id
         self.solo = solo
@@ -77,6 +79,8 @@ class SimRun:
         self.label = label
         # 1.5.0: Begleiter des Jägers - "game", "none" oder ein PetType (core/sim/hunter.py).
         self.pet = pet or "game"
+        # 1.6.0: Name des Profils (core/sim/profiles.py); leer = wie vorgeschlagen.
+        self.profile = profile
         self._history_path = history.path_next_to(store_path) if store_path is not None else None
 
     def cancel(self):
@@ -210,8 +214,19 @@ class SimRun:
         if old and not any(e.get("at") == old.get("at") and e.get("fingerprint") == old.get("fingerprint") for e in runs):
             history.add(self.request.key, history.legacy(old), self._history_path)
         history.add(self.request.key, item, self._history_path)
-        store[self.request.key] = rec
+        #
+        # 1.6.0: unter seinem Profil ablegen; der neue Sim wird Standard.
+        #
+        from core.sim import profiles as sim_profiles
+
+        profiles_path = sim_profiles.path_next_to(self._store_path)
+        profiles = sim_profiles.load(profiles_path)
+        name = self.profile or sim_profiles.suggest(profiles, store, self.request.key, self.request,
+                                                    default_profile_name(self.request, template))
+        profiles, store = sim_profiles.put(profiles, store, self.request.key, rec, name)
+        rec = store[self.request.key]
         results.save_store(store, self._store_path)
+        sim_profiles.save(profiles, profiles_path)
 
         #
         # Phase 3: die Werte aller Gegenstände, die eine Klasse mit
@@ -223,7 +238,7 @@ class SimRun:
         table["wowsims"] = wowsims.WOWSIMS_VERSION
         sim_items.save(table, self._items_path)
 
-        if not results.write_addon_file(self.addon_path, store, items=table):
+        if not results.write_addon_file(self.addon_path, store, items=table, profiles=profiles):
             rec.setdefault("warnings", []).append("Datei für das Addon nicht geschrieben (Addon-Ordner nicht gefunden).")
             item.setdefault("warnings", []).append(rec["warnings"][-1])
             history.add(self.request.key, item, self._history_path)
@@ -242,9 +257,12 @@ _NO_FILE = Path("/nonexistent/sim_history.json")
 class SimOverview:
     """Was die Seite zeigt; gelesen im Thread des Laders."""
 
-    def __init__(self, characters=None, store=None, error: str = "", runs=None, names=None, items=None):
+    def __init__(self, characters=None, store=None, error: str = "", runs=None, names=None, items=None,
+                 profiles=None):
         self.characters = list(characters or [])
         self.store = dict(store or {})
+        # 1.6.0: alle Profile je Charakter (core/sim/profiles.py).
+        self.profiles = dict(profiles or {})
         self.error = error
         # 1.5.0: Verlauf je Charakter (core/sim/history.load) und deutsche
         # Gegenstandsnamen aus dem Bestand von WeintCodex (Nummer -> Name).
@@ -273,8 +291,32 @@ def overview(wow_path, addon_path=None) -> SimOverview:
             names = inventory.load(wow_path).names
         except Exception:  # der Bestand ist eine Zugabe - ohne ihn englische Namen
             log.exception("Bestand für Gegenstandsnamen nicht lesbar")
+    from core.sim import profiles as sim_profiles
+
     return SimOverview(reqs.characters, store, reqs.error, runs=history.load(store), names=names,
-                       items=sim_items.load())
+                       items=sim_items.load(), profiles=sim_profiles.load())
+
+
+def default_profile_name(request, template=None) -> str:
+    """Vorschlag für einen neuen Profilnamen: der Baum mit den meisten Punkten."""
+
+    from core.sim import catalog
+
+    cls = catalog.CLASS_FILES.get((getattr(request, "class_token", "") or "").upper(), "")
+    talents = getattr(request, "talents", None)
+    if cls and talents:
+        try:
+            string = catalog.talent_string(cls, talents).string
+            names = catalog.TREE_LABELS.get(cls, [])
+            if string.strip("0-"):
+                i = catalog.main_tree_of(cls, string)
+                if 0 <= i < len(names):
+                    return names[i]
+        except Exception:  # ein Vorschlag - ohne ihn der Name der Vorlage
+            pass
+    if template is not None:
+        return catalog.SPEC_LABELS.get(getattr(template, "spec", ""), "") or "Sim"
+    return "Sim"
 
 
 def stale(request, record: dict | None) -> bool:

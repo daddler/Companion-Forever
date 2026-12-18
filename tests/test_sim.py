@@ -1639,3 +1639,175 @@ def test_window_announces_a_button_press_once_and_offers_to_run(monkeypatch):
     data = service.SimOverview([request_for(catalog.template(RET), asked=1900, enabled=True)], {})
     MainWindow._announce_sim(stub, data)
     assert len(toasts) == 3 and toasts[2][2] == "" and "läuft" in toasts[2][0]
+
+
+# --------------------------------------------------
+# 1.6.0: Sim-Profile je Charakter (Codex ab 1.1.24.0)
+# --------------------------------------------------
+
+from core.sim import profiles as sim_profiles  # noqa: E402
+
+
+def test_tfp_is_read_and_goes_into_the_result():
+
+    assert parse_requests(saved(tfp="t1")).get("Testa-Realm").tfp == "t1"
+    assert parse_requests(saved()).get("Testa-Realm").tfp == ""
+    assert parse_requests(saved(tfp=5)).get("Testa-Realm").tfp == ""
+
+
+def test_profiles_put_replace_by_name_and_the_newest_is_the_default():
+
+    a = {"fingerprint": "f1", "tfp": "t1", "at": 1, "ep": {}}
+    b = {"fingerprint": "f2", "tfp": "t2", "at": 2, "ep": {}}
+    data, store = sim_profiles.put({}, {}, "K", a, "Vergeltung")
+    data, store = sim_profiles.put(data, store, "K", b, "Schutz")
+    assert [sim_profiles.name_of(r) for r in sim_profiles.of(data, store, "K")] == ["Schutz", "Vergeltung"]
+    assert sim_profiles.active_name(store, "K") == "Schutz"
+    # gleicher Name (andere Schreibung) ersetzt, nie doppelt
+    c = dict(a, at=3)
+    data, store = sim_profiles.put(data, store, "K", c, "vergeltung")
+    names = [sim_profiles.name_of(r) for r in sim_profiles.of(data, store, "K")]
+    assert names == ["vergeltung", "Schutz"]
+
+
+def test_an_old_result_becomes_a_profile_instead_of_vanishing():
+
+    old = {"fingerprint": "f0", "at": 1, "title": "Vergeltung (Schlachtzug)", "ep": {}}
+    store = {"K": old}
+    assert [sim_profiles.name_of(r) for r in sim_profiles.of({}, store, "K")] == ["Vergeltung (Schlachtzug)"]
+    data, store = sim_profiles.put({}, store, "K", {"fingerprint": "f1", "tfp": "t1", "at": 2}, "Schutz")
+    assert len(sim_profiles.of(data, store, "K")) == 2
+
+
+def test_the_profile_that_applies_follows_the_talents_like_in_codex():
+
+    req = types_request(tfp="t2")
+    data, store = sim_profiles.put({}, {}, "K", {"fingerprint": "f1", "tfp": "t1", "at": 1}, "A")
+    data, store = sim_profiles.put(data, store, "K", {"fingerprint": "f2", "tfp": "t2", "at": 2}, "B")
+    store = sim_profiles.activate(data, store, "K", "A")
+    # passt genau eines: dieses, nicht der Standard
+    assert sim_profiles.name_of(sim_profiles.for_request(data, store, "K", req)) == "B"
+    # passt keines: der Standard
+    assert sim_profiles.name_of(sim_profiles.for_request(data, store, "K", types_request(tfp="t9"))) == "A"
+    # Talente unbekannt (älteres Addon): der Standard
+    assert sim_profiles.name_of(sim_profiles.for_request(data, store, "K", types_request(tfp=""))) == "A"
+    # passen mehrere: der Standard, wenn darunter
+    data, store = sim_profiles.put(data, store, "K", {"fingerprint": "f3", "tfp": "t2", "at": 3}, "C")
+    store = sim_profiles.activate(data, store, "K", "B")
+    assert sim_profiles.name_of(sim_profiles.for_request(data, store, "K", req)) == "B"
+
+
+def types_request(**kw):
+    import types
+
+    return types.SimpleNamespace(**kw)
+
+
+def test_suggest_never_overwrites_a_profile_with_other_talents():
+
+    data, store = sim_profiles.put({}, {}, "K", {"fingerprint": "f1", "tfp": "t1", "at": 1}, "Vergeltung")
+    # dieselben Talente: dasselbe Profil (wird ersetzt)
+    assert sim_profiles.suggest(data, store, "K", types_request(tfp="t1"), "Vergeltung") == "Vergeltung"
+    # andere Talente, gleicher Hauptbaum: durchnummeriert
+    assert sim_profiles.suggest(data, store, "K", types_request(tfp="t2"), "Vergeltung") == "Vergeltung 2"
+    assert sim_profiles.suggest(data, store, "K", types_request(tfp="t2"), "Schutz") == "Schutz"
+
+
+def test_rename_and_delete_keep_a_default():
+
+    data, store = sim_profiles.put({}, {}, "K", {"fingerprint": "f1", "tfp": "t1", "at": 1}, "A")
+    data, store = sim_profiles.put(data, store, "K", {"fingerprint": "f2", "tfp": "t2", "at": 2}, "B")
+    with pytest.raises(ValueError):
+        sim_profiles.rename(data, store, "K", "A", "b")
+    with pytest.raises(ValueError):
+        sim_profiles.rename(data, store, "K", "A", "   ")
+    data, store = sim_profiles.rename(data, store, "K", "B", "Zwei")
+    assert sim_profiles.active_name(store, "K") == "Zwei"
+    data, store = sim_profiles.delete(data, store, "K", "Zwei")
+    assert sim_profiles.active_name(store, "K") == "A"
+    data, store = sim_profiles.delete(data, store, "K", "A")
+    assert "K" not in store and "K" not in data
+    with pytest.raises(KeyError):
+        sim_profiles.delete(data, store, "K", "A")
+
+
+def test_the_addon_file_lists_profiles_only_where_there_is_more_than_one():
+
+    a = {"fingerprint": "f1", "tfp": "t1", "at": 1, "ep": {"Strength": 1}, "class": "PALADIN"}
+    data, store = sim_profiles.put({}, {}, "K", a, "A")
+    text = results.render(store, written_at=0, profiles=data)
+    assert '["profiles"]' not in text and '["profile"] = "A"' in text and '["tfp"] = "t1"' in text
+    data, store = sim_profiles.put(data, store, "K", dict(a, fingerprint="f2", tfp="t2", at=2), "B")
+    text = results.render(store, written_at=0, profiles=data)
+    assert '["profiles"]' in text and text.count('["profile"]') == 3
+
+
+def test_a_run_is_saved_as_a_profile_named_after_the_main_tree(tmp_path):
+
+    template = catalog.template(RET)
+    done = run_with(tmp_path, request_for(template, tfp="t1"), FakeServer())
+    assert done["err"] == ""
+    data = sim_profiles.load(tmp_path / "sim_profiles.json")
+    (rec,) = data["Testa-Realm"]
+    assert rec["profile"] == service.default_profile_name(request_for(template)) and rec["tfp"] == "t1"
+    assert rec["profile"] in ("Heilig", "Schutz", "Vergeltung")
+    assert results.load_store(tmp_path / "sim_results.json")["Testa-Realm"]["profile"] == rec["profile"]
+    text = (tmp_path / "addon" / "data" / results.FILE_NAME).read_text(encoding="utf-8")
+    assert f'["profile"] = "{rec["profile"]}"' in text
+
+
+def test_page_lists_profiles_and_changes_them(monkeypatch):
+
+    import os
+    import types
+
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+
+    from gui.pages import sim as sim_page
+
+    monkeypatch.setattr(sim_page.wowsims, "supported", lambda: True)
+    disk = {"store": {}, "profiles": {}, "written": []}
+    monkeypatch.setattr(sim_page.sim_results, "load_store", lambda: dict(disk["store"]))
+    monkeypatch.setattr(sim_page.sim_results, "save_store", lambda s: disk.update(store=s))
+    monkeypatch.setattr(sim_page.sim_profiles, "load", lambda: dict(disk["profiles"]))
+    monkeypatch.setattr(sim_page.sim_profiles, "save", lambda d: disk.update(profiles=d))
+    monkeypatch.setattr(sim_page.sim_results, "write_addon_file",
+                        lambda path, store, profiles=None: disk["written"].append(profiles) or True)
+
+    template = catalog.template(RET)
+    req = request_for(template, tfp="t2")
+    a = {"fingerprint": "f1", "tfp": "t1", "at": 1, "ep": {}, "talents": template.talents}
+    data, store = sim_profiles.put({}, {}, "Testa-Realm", a, "Vergeltung")
+    data, store = sim_profiles.put(data, store, "Testa-Realm", dict(a, fingerprint="f2", tfp="t2", at=2), "Schutz")
+    store = sim_profiles.activate(data, store, "Testa-Realm", "Vergeltung")
+    disk.update(store=store, profiles=data)
+
+    manager = types.SimpleNamespace(state=types.SimpleNamespace(wow_path="/wow", addon_path="/addon"))
+    page = sim_page.SimPage(manager)
+    page._on_loaded(service.SimOverview([req], store, profiles=data))
+
+    assert page.profile_card.isVisible() or not page.isVisible()
+    rows = {page.profile_tree.topLevelItem(i).text(0): page.profile_tree.topLevelItem(i).text(3)
+            for i in range(page.profile_tree.topLevelItemCount())}
+    assert rows["Vergeltung"] == "Standard"
+    assert "passt zur Skillung" in rows["Schutz"] and "gilt jetzt" in rows["Schutz"]
+    # Vorschlag für den nächsten Sim: das Profil mit denselben Talenten
+    assert page.profile_box.currentText() == "Schutz"
+
+    # Standard umstellen, umbenennen, löschen - Datei fürs Addon jedes Mal neu
+    page.profile_tree.setCurrentItem(page.profile_tree.findItems("Schutz", sim_page.Qt.MatchExactly)[0])
+    page._profile_make_default()
+    assert sim_profiles.active_name(disk["store"], "Testa-Realm") == "Schutz"
+    page.profile_tree.setCurrentItem(page.profile_tree.findItems("Schutz", sim_page.Qt.MatchExactly)[0])
+    page._profile_rename("Tank")
+    assert sim_profiles.active_name(disk["store"], "Testa-Realm") == "Tank"
+    page.profile_tree.setCurrentItem(page.profile_tree.findItems("Tank", sim_page.Qt.MatchExactly)[0])
+    page._profile_delete(confirmed=True)
+    assert sim_profiles.active_name(disk["store"], "Testa-Realm") == "Vergeltung"
+    assert len(disk["written"]) == 3
+    assert page.profile_tree.topLevelItemCount() == 1

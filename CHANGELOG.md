@@ -19,6 +19,18 @@ bereitgelegte Sims sofort rechnen“ (ab Werk aus). Dann startet der Sim mit
 der Vorlage, dem Kampf und den Durchläufen, die auf der Seite eingestellt
 sind.
 
+**Sim-Profile: mehrere Sims je Charakter, mit Namen.** Unter „Speichern
+als Profil“ bekommt jeder Sim einen Namen, etwa „Schutz“ und „Furor“ für
+zwei Skillungen. Vorgeschlagen wird das Profil mit denselben Talenten
+(es wird dann ersetzt), sonst der Talentbaum mit den meisten Punkten – ein
+Profil mit anderen Talenten wird nie still überschrieben. Die neue Liste
+*Profile* zeigt alle mit Talenten und Datum; dort lässt sich eines zum
+Standard machen, umbenennen oder löschen. Welches im Spiel gilt, wählt
+WeintCodex (ab 1.1.24.0) selbst nach deinen gerade gelernten Talenten –
+umskillen genügt. Der Standard gilt nur, wenn keines oder mehrere passen.
+Die Spalte „Im Spiel“ zeigt, welches gerade gilt. Bisherige Ergebnisse
+bleiben als Profil mit dem Namen ihrer Vorlage erhalten.
+
 **Jäger: WeintCodex weiß, womit gerechnet wurde.** Das Ergebnis im Spiel
 nennt jetzt auch Tier, Munition und Köcher des Sims, damit WeintCodex einen
 Tierwechsel als Grund für einen neuen Sim erkennt.

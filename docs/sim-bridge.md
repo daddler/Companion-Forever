@@ -29,6 +29,7 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | – | `items` in der Anfrage (Name, Qualität, Stufe, Verzauberung aus dem Spiel); Charakteransicht mit Werten von wowsims und Wert je Platz | Addon `modules/simexport.lua` (1.1.22.0), Companion `gui/widgets/paperdoll.py`, `core/sim/value.py` (1.5.0) | umgesetzt |
 | – | `talentInfo` in der Anfrage (Namen/Beschreibungen aller Talente aus dem Spiel); Talentbäume ansehen, ändern und mit eigenen Talenten simmen | Addon `modules/simexport.lua` (1.1.22.0), Companion `core/sim/talents.py`, `gui/widgets/talenttree.py` (1.5.0) | umgesetzt – nur Companion-Verlauf |
 | – | `hunter` in der Anfrage (Tier, Munition, Köcher aus dem Spiel); Begleiter wählbar | Addon `modules/simexport.lua` (1.1.23.0), Companion `core/sim/hunter.py` (1.5.0) | umgesetzt – nur Jäger |
+| – | Sim-Profile je Charakter (benannt, Standard wählbar), `tfp` in der Anfrage, `profiles` im Rückweg; Codex wählt nach den gelernten Talenten | Addon `modules/simresults.lua` (1.1.24.0), Companion `core/sim/profiles.py`, `gui/pages/sim.py` (1.6.0) | umgesetzt |
 | – | Hinweisfenster „Neuer Sim empfohlen“ mit „Bereitlegen & neu laden“, `asked` in der Anfrage; Companion meldet den Knopfdruck von selbst und rechnet auf Wunsch sofort; `hunter` im Rückweg | Addon `modules/simprompt.lua` (1.1.24.0), Companion `core/sim/watch.py`, `gui/main_window.py` (1.6.0) | umgesetzt |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
@@ -93,6 +94,8 @@ WeintCodex_SavedData.sim = {
         quiver = false,           -- angelegter Köcher/Munitionsbeutel (Klasse 11); false = keiner
         quiverN = "…",
       },
+      tfp = "9f8e7d6c",           -- Addon ab 1.1.24.0: Abdruck NUR der Talente (SE.Fingerprint({}, talents));
+                                  --   FEHLT, wenn der Client die Talente nicht nennt
       asked = 1797428290,         -- Addon ab 1.1.24.0: Knopf „Bereitlegen & neu laden“ gedrückt um
                                   --   (Unixzeit); bleibt bis zum nächsten Druck; FEHLT = nie gedrückt
       candidates = {              -- Phase 4, FEHLT = nichts zu messen; nicht im fingerprint
@@ -243,6 +246,8 @@ WeintCodex_CompanionSim = {
       ["se"] = { ["Strength"] = 0.005, ["HitRating"] = 0.33, ... },
       ["warnings"] = { "…", ... },  -- fehlt, wenn leer
       ["raceFallback"] = true,      -- nur, wenn das Volk ersetzt wurde
+      ["profile"] = "Furor",        -- ab Companion 1.6.0: Name des Profils (dieses ist der Standard)
+      ["tfp"] = "9f8e7d6c",         -- ab Companion 1.6.0: Talentabdruck aus der Anfrage, FEHLT bei älterem Addon
       ["hunter"] = { ["pet"] = "cat", ["text"] = "…" },   -- ab Companion 1.6.0, nur Jäger: womit
                                     --   gerechnet wurde (nur zum Anzeigen/als „bekannt“)
       ["class"] = "PALADIN",        -- Klassentoken des Spiels (Phase 3)
@@ -253,6 +258,12 @@ WeintCodex_CompanionSim = {
       ["bulk"] = {                  -- Phase 4, fehlt ohne Messung: "<Nummer>:<Suffix>" -> Unterschied
         ["11815:0"] = { ["slot"] = "Trinket0Slot", ["pct"] = -0.209, ["se"] = 0.079 },
       },
+    },
+  },
+  ["profiles"] = {                  -- ab Companion 1.6.0, NUR Charaktere mit mehr als einem Profil
+    ["Name-Realm"] = {              -- Liste, neuestes zuerst; jedes Element wie ein Eintrag unter results,
+      { ["profile"] = "Furor", ["tfp"] = "…", ... },   --   immer mit "profile"; der Standard steht
+      { ["profile"] = "Schutz", ["tfp"] = "…", ... },  --   zusätzlich unter results
     },
   },
   ["items"] = {                     -- Phase 3: Werte je Gegenstand, siehe unten
@@ -292,6 +303,23 @@ WeintCodex_CompanionSim = {
   Zahl, die nach mehr aussieht, als sie weiß.
 - **Veraltet** ist ein Ergebnis, sobald der `fingerprint` der aktuellen
   Anfrage (Ausrüstung + Talente + Berufe) ein anderer ist.
+- **Profile** (Companion 1.6.0, Addon 1.1.24.0): je Charakter beliebig
+  viele benannte Ergebnisse, abgelegt in `sim_profiles.json` neben
+  `sim_results.json` (`core/sim/profiles.py`); `results[key]` bleibt das
+  Ergebnis, das gilt, und heißt jetzt **Standard**. Ein neuer Sim wird
+  unter dem Namen auf der Seite gespeichert (Vorschlag: das Profil mit
+  demselben `tfp`, sonst der Hauptbaum, bei Gleichnamigem mit anderen
+  Talenten durchnummeriert – nie still überschrieben) und wird Standard.
+  **Welches Profil im Spiel gilt, entscheidet das Addon nach den
+  gelernten Talenten** (`SR.Result`): genau ein Profil mit passendem
+  Talentabdruck → dieses; mehrere → der Standard, falls darunter, sonst
+  das neueste; keines oder Talente unbekannt → der Standard. Der
+  Talentabdruck eines Ergebnisses ist `tfp`, sonst der, den das Addon zur
+  Anfrage gemerkt hat (`SavedData.sim[…].prints`). Dieselbe Regel steht
+  in `profiles.for_request` (Spalte „Im Spiel“ der Seite). Bewusst kein
+  Umschalten von Hand: es wäre der Schritt, den man vor dem Bosskampf
+  vergisst. Ob Forever eine zweite Talentgruppe hat, ist offen – die
+  Wahl nach Talenten gilt mit und ohne.
 
 ### Gegenstandswerte (Phase 3)
 
