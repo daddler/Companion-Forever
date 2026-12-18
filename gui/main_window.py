@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from functools import partial
+
 from PySide6.QtCore import (
     QEasingCurve,
     QParallelAnimationGroup,
@@ -405,6 +407,8 @@ class MainWindow(QMainWindow):
 
         self._collect_auction_prices()
 
+        self._start_sim_watch()
+
         #
         # Die Start-Popups werden hier NICHT angestoßen, sondern erst
         # aus showEvent() heraus - siehe _queue_startup_popups().
@@ -785,6 +789,104 @@ class MainWindow(QMainWindow):
     def _open_professions_page(self):
 
         self.change_page(PageId.PROFESSIONS)
+
+    # --------------------------------------------------
+    # Neue Sim-Anfragen aus dem Spiel (1.6.0)
+    # --------------------------------------------------
+
+    SIM_WATCH_MS = 10_000
+
+    def _start_sim_watch(self):
+        """
+        Alle 10 s die Spielstände ansehen - nur `stat()` in einem kurzen
+        Thread (`SavedDataLoader`); gelesen wird erst, wenn sich eine
+        Datei geändert hat. So bemerkt die Companion den Knopf
+        „Bereitlegen & neu laden“ im Spiel, ohne dass jemand die Seite
+        *Sim* öffnet (`core/sim/watch.py`).
+        """
+
+        from gui.pages.sim import _loader as sim_loader
+
+        self._sim_loader = sim_loader(self.manager)
+
+        self._sim_loader.changed.connect(self._announce_sim)
+
+        self._sim_timer = QTimer(self)
+
+        self._sim_timer.setInterval(self.SIM_WATCH_MS)
+
+        self._sim_timer.timeout.connect(self._poll_sim)
+
+        self._sim_timer.start()
+
+    def _poll_sim(self):
+
+        from core.sim import wowsims
+
+        if not wowsims.supported() or not getattr(self.manager.state, "wow_path", None):
+            return
+
+        self._sim_loader.request()
+
+    def _announce_sim(self, data):
+
+        from core.sim import watch
+
+        config = self.manager.config
+
+        fresh = watch.due(getattr(data, "characters", []), watch.seen_of(config))
+
+        if not fresh:
+            return
+
+        config.data[watch.SEEN_KEY] = watch.mark(watch.seen_of(config), fresh)
+
+        try:
+            config.save()
+
+        except Exception as exc:  # gemeldet wird trotzdem; schlimmstenfalls einmal mehr
+            self.manager.logger.warning(f"Sim-Meldung nicht gemerkt: {exc}")
+
+        for req in fresh:
+
+            text, ready = watch.message(req)
+
+            if ready and watch.auto_run(config):
+
+                page = self._ensure_page(PageId.SIM)
+
+                if page is not None and page.start_for(req.key):
+
+                    text = f"{text} Der Sim läuft."
+
+                    self.notify(text, "ok")
+
+                    self._announce_in_tray(text)
+
+                    continue
+
+            toast = self.notify(text, "ok" if ready else "warn", "Rechnen" if ready else "Ansehen")
+
+            if toast is not None and hasattr(toast, "actionTriggered"):
+
+                toast.actionTriggered.connect(partial(self._open_sim_page, req.key, ready))
+
+            self._announce_in_tray(text)
+
+    def _open_sim_page(self, key: str, run: bool = False):
+
+        self.change_page(PageId.SIM)
+
+        page = self.pages_by_id.get(PageId.SIM)
+
+        if page is None:
+            return
+
+        if run:
+            page.start_for(key)
+
+        else:
+            page.select(key)
 
     def _announce_updates(self):
         """
@@ -1518,6 +1620,11 @@ class MainWindow(QMainWindow):
         """
 
         self.manager.raid_data.shutdown()
+
+        timer = getattr(self, "_sim_timer", None)
+
+        if timer is not None:
+            timer.stop()
 
         from gui.motion.pulse_clock import pulse_clock
 

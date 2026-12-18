@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 from core.sim import catalog, history, service, wowsims
 from core.sim import fight as sim_fight
 from core.sim import hunter as sim_hunter
+from core.sim import watch as sim_watch
 from core.sim.requests import SIM_LEVEL
 from gui.controllers.saved_loader import SavedDataLoader
 from gui.pages._page import Page
@@ -420,6 +421,25 @@ class SimPage(Page):
         line.addWidget(self.cancel_button)
 
         controls.addWidget(row)
+
+        #
+        # 1.6.0: „Bereitlegen & neu laden“ im Spiel (Codex ab 1.1.24.0) -
+        # die Companion meldet die Anfrage von selbst (core/sim/watch.py);
+        # mit diesem Haken rechnet sie gleich mit den Einstellungen hier.
+        #
+        self.auto_box = QCheckBox("Im Spiel bereitgelegte Sims sofort rechnen")
+
+        self.auto_box.setToolTip(
+            "Drückst du in WeintCodex „Bereitlegen & neu laden“, startet die Companion den Sim "
+            "von selbst – mit der Vorlage, dem Kampf und den Durchläufen, die hier eingestellt "
+            "sind. Ohne Haken fragt sie erst."
+        )
+
+        self.auto_box.setChecked(sim_watch.auto_run(getattr(manager, "config", None)))
+
+        self.auto_box.toggled.connect(self._on_auto)
+
+        controls.addWidget(self.auto_box)
 
         self.fight_line = muted_label()
 
@@ -1841,6 +1861,61 @@ class SimPage(Page):
                 self.status.setText(" ".join(problems))
 
         self._update_talent_sim()
+
+    def _on_auto(self, on: bool):
+
+        config = getattr(self.manager, "config", None)
+
+        if config is None:
+            return
+
+        config.data[sim_watch.AUTO_KEY] = bool(on)
+
+        try:
+            config.save()
+
+        except Exception as exc:
+            logger = getattr(self.manager, "logger", None)
+            if logger is not None:
+                logger.warning(f"Einstellung nicht gespeichert: {exc}")
+
+    def select(self, key: str) -> bool:
+        """Einen Charakter in der Liste wählen (aus einer Meldung)."""
+
+        self.data = self.loader.result
+
+        self.refresh()
+
+        for i in range(self.tree.topLevelItemCount()):
+
+            item = self.tree.topLevelItem(i)
+
+            if item.data(0, Qt.UserRole) == key:
+
+                self.tree.setCurrentItem(item)
+
+                return True
+
+        return False
+
+    def start_for(self, key: str) -> bool:
+        """
+        1.6.0: den Sim für eine im Spiel bereitgelegte Anfrage starten -
+        mit Vorlage, Kampf und Durchläufen, wie sie auf der Seite stehen.
+        False: läuft schon einer, Anfrage unvollständig oder keine Vorlage.
+        """
+
+        if self.run is not None or not self.select(key):
+            return False
+
+        req = self._selected()
+
+        if req is None or not req.has_request or req.problems() or self.template_box.count() == 0:
+            return False
+
+        self._launch(req)
+
+        return True
 
     def _start(self):
 

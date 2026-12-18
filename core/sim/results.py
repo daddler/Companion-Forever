@@ -288,7 +288,10 @@ def _for_addon(rec: dict) -> dict:
     """Was das Addon braucht - ohne Vorlagen-Interna."""
 
     keep = ("fingerprint", "at", "title", "spec", "variant", "talents", "iterations", "ref",
-            "ep", "se", "split", "gear", "bulk", "warnings", "raceFallback", "wowsims", "class")
+            "ep", "se", "split", "gear", "bulk", "warnings", "raceFallback", "wowsims", "class",
+            # 1.6.0: womit der Jäger gerechnet wurde - Codex (ab 1.1.24.0) weiß
+            # dann, dass das Ergebnis Tier/Munition/Köcher kannte.
+            "hunter")
     out = {k: rec[k] for k in keep if k in rec}
     # Leere Hinweise und "nicht ersetzt" fehlen, statt als {} / false dazustehen.
     if not out.get("warnings"):

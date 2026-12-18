@@ -81,6 +81,11 @@ class SimRequest:
     # "quiverName"}. None: das Addon hat nichts genannt (älter oder kein Jäger).
     hunter: dict | None = None
 
+    # 1.6.0 (Addon ab 1.1.24.0): Zeitpunkt, an dem der Spieler im Spiel
+    # „Bereitlegen & neu laden“ gedrückt hat. None: nie gedrückt (oder
+    # älteres Addon) - die Anfrage kam dann von selbst (Abmelden, Teilewechsel).
+    asked: int | None = None
+
     @property
     def name(self) -> str:
         return self.key.split("-", 1)[0]
@@ -243,6 +248,8 @@ def parse_requests(saved) -> SimRequests:
                     if entry:
                         req.talent_info[d] = entry
             req.hunter = _hunter(raw.get("hunter"))
+            asked = _int(raw.get("asked"))
+            req.asked = asked if asked and asked > 0 else None
             for c in _list(raw.get("candidates")):
                 if isinstance(c, dict) and isinstance(c.get("item"), str) and isinstance(c.get("slot"), str):
                     req.candidates.append({"item": c["item"], "slot": c["slot"],

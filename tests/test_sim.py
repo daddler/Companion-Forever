@@ -1461,3 +1461,181 @@ def test_page_offers_the_pet_only_to_hunters_and_says_what_it_uses():
     page._update_buttons()
     assert page.pet_box.isHidden()
     assert "Begleiter:" not in page.fight_line.text()
+
+
+# --------------------------------------------------
+# 1.6.0: im Spiel bereitgelegt (Codex ab 1.1.24.0, `asked`)
+# --------------------------------------------------
+
+from core.sim import watch as sim_watch  # noqa: E402
+
+
+class _Config:
+    def __init__(self, data=None):
+        self.data = dict(data or {})
+
+
+def test_asked_is_read_and_missing_or_zero_is_none():
+
+    assert parse_requests(saved(asked=1700)).get("Testa-Realm").asked == 1700
+    assert parse_requests(saved()).get("Testa-Realm").asked is None
+    assert parse_requests(saved(asked=0)).get("Testa-Realm").asked is None
+    assert parse_requests(saved(asked="x")).get("Testa-Realm").asked is None
+
+
+def test_only_a_new_button_press_is_announced_not_every_request():
+
+    plain = parse_requests(saved()).characters
+    # Eine Anfrage ohne Knopfdruck (Abmelden, Teilewechsel): keine Meldung.
+    assert sim_watch.due(plain, {}) == []
+
+    asked = parse_requests(saved(asked=1700)).characters
+    due = sim_watch.due(asked, {})
+    assert [r.key for r in due] == ["Testa-Realm"]
+
+    seen = sim_watch.mark({}, due)
+    assert seen == {"Testa-Realm": 1700}
+    # Derselbe Knopfdruck nur einmal ...
+    assert sim_watch.due(asked, seen) == []
+    # ... ein neuer wieder.
+    assert [r.key for r in sim_watch.due(parse_requests(saved(asked=1800)).characters, seen)] == ["Testa-Realm"]
+
+
+def test_switched_off_or_low_level_is_never_announced():
+
+    low = parse_requests(saved(asked=1700, level=59)).characters
+    assert sim_watch.due(low, {}) == []
+
+    data = saved(asked=1700)
+    data["sim"]["Testa-Realm"]["enabled"] = False
+    assert sim_watch.due(parse_requests(data).characters, {}) == []
+
+
+def test_message_says_what_is_missing_instead_of_offering_a_run():
+
+    ok = parse_requests(saved(asked=1700)).get("Testa-Realm")
+    text, ready = sim_watch.message(ok)
+    assert ready and "Testa" in text and "Realm" in text
+
+    broken = parse_requests(saved(asked=1700, unknown={1: "HeadSlot"})).get("Testa-Realm")
+    text, ready = sim_watch.message(broken)
+    assert not ready and "unvollständig" in text
+
+
+def test_auto_run_is_off_by_default():
+
+    assert sim_watch.auto_run(_Config()) is False
+    assert sim_watch.auto_run(_Config({sim_watch.AUTO_KEY: True})) is True
+    assert sim_watch.seen_of(_Config({sim_watch.SEEN_KEY: "kaputt"})) == {}
+
+
+def test_hunter_reaches_the_addon_file():
+
+    rec = {"fingerprint": "f1", "at": 1, "ep": {}, "hunter": {"pet": "cat", "text": "Katze"}}
+    assert results._for_addon(rec)["hunter"] == {"pet": "cat", "text": "Katze"}
+    assert "hunter" not in results._for_addon({"fingerprint": "f1"})
+
+
+def test_page_starts_a_sim_for_a_request_from_a_message(monkeypatch):
+
+    import os
+    import types
+
+    pytest.importorskip("PySide6")
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+
+    from gui.pages import sim as sim_page
+
+    started = []
+
+    class FakeRun:
+        def __init__(self, req, template, *args, **kwargs):
+            started.append((req.key, template))
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(sim_page.service, "SimRun", FakeRun)
+    monkeypatch.setattr(sim_page.wowsims, "supported", lambda: True)
+
+    config = _Config()
+    config.save = lambda: None
+    manager = types.SimpleNamespace(state=types.SimpleNamespace(wow_path="/wow", addon_path=None), config=config)
+
+    page = sim_page.SimPage(manager)
+
+    other = request_for(catalog.template(RET), key="Zweit-Realm")
+    broken = request_for(catalog.template(RET), key="Kaputt-Realm", unknown=["HeadSlot"])
+    req = request_for(catalog.template(RET))
+    page.loader.result = service.SimOverview([other, req, broken], {})
+    page._on_loaded(page.loader.result)
+
+    # Unvollständig: kein Start, aber ausgewählt.
+    assert page.start_for("Kaputt-Realm") is False and started == []
+    assert page._selected_key() == "Kaputt-Realm"
+    # Bereit: genau dieser Charakter, mit der Vorlage der Seite.
+    assert page.start_for("Testa-Realm") is True
+    assert started == [("Testa-Realm", page.template_box.currentData())]
+    # Läuft schon einer: kein zweiter.
+    assert page.start_for("Zweit-Realm") is False
+    # Unbekannt: nichts.
+    page.run = None
+    assert page.start_for("Niemand-Realm") is False
+
+    # Der Haken wird gemerkt, ab Werk aus.
+    assert page.auto_box.isChecked() is False
+    page.auto_box.setChecked(True)
+    assert config.data[sim_watch.AUTO_KEY] is True
+
+
+def test_window_announces_a_button_press_once_and_offers_to_run(monkeypatch):
+
+    import os
+    import types
+
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from gui.main_window import MainWindow
+
+    saves, toasts, tray, opened = [], [], [], []
+
+    class Toast:
+        def __init__(self):
+            self.actionTriggered = types.SimpleNamespace(connect=lambda fn: opened.append(fn))
+
+    config = _Config()
+    config.save = lambda: saves.append(dict(config.data))
+    stub = types.SimpleNamespace(
+        manager=types.SimpleNamespace(config=config, logger=None),
+        notify=lambda text, variant="ok", action="": toasts.append((text, variant, action)) or Toast(),
+        _announce_in_tray=tray.append,
+        _ensure_page=lambda page_id: None,
+        _open_sim_page=lambda key, run=False: None,
+    )
+    data = service.SimOverview([request_for(catalog.template(RET), asked=1700, enabled=True)], {})
+
+    MainWindow._announce_sim(stub, data)
+    assert len(toasts) == 1 and toasts[0][2] == "Rechnen" and len(tray) == 1 and len(opened) == 1
+    assert config.data[sim_watch.SEEN_KEY] == {"Testa-Realm": 1700} and saves
+
+    # Dieselbe Datei noch einmal gelesen: keine zweite Meldung.
+    MainWindow._announce_sim(stub, data)
+    assert len(toasts) == 1
+
+    # Mit "sofort rechnen", aber die Seite startet nicht: doch die Frage.
+    config.data[sim_watch.AUTO_KEY] = True
+    data = service.SimOverview([request_for(catalog.template(RET), asked=1800, enabled=True)], {})
+    MainWindow._announce_sim(stub, data)
+    assert len(toasts) == 2 and toasts[1][2] == "Rechnen"
+
+    # Seite startet: Meldung ohne Frage.
+    stub._ensure_page = lambda page_id: types.SimpleNamespace(start_for=lambda key: True)
+    data = service.SimOverview([request_for(catalog.template(RET), asked=1900, enabled=True)], {})
+    MainWindow._announce_sim(stub, data)
+    assert len(toasts) == 3 and toasts[2][2] == "" and "läuft" in toasts[2][0]

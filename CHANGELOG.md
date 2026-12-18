@@ -2,6 +2,27 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.6.0
+
+**Sim: die Companion merkt, wenn du im Spiel einen Sim bereitlegst.**
+WeintCodex (ab 1.1.24.0) zeigt ein Fenster, wenn ein neuer Sim fällig ist –
+nach mehreren Teilewechseln, neuen Talenten, beim Jäger einem anderen Tier
+oder einer neueren wowsims-Fassung. Mit „Bereitlegen & neu laden“ schreibt
+es alles für den Sim. Die Companion bemerkt das innerhalb weniger Sekunden
+von selbst und bietet an: „Rechnen“. Fehlt der Anfrage etwas (zum Beispiel
+ein Gegenstand, den das Spiel noch nicht geladen hatte), sagt die Meldung
+was, statt einen Sim zu starten, der nicht stimmt. Ein Ausloggen allein
+löst keine Meldung aus – nur der Knopf im Spiel.
+
+**Sim auf Wunsch sofort.** Auf der Seite *Sim* gibt es den Haken „Im Spiel
+bereitgelegte Sims sofort rechnen“ (ab Werk aus). Dann startet der Sim mit
+der Vorlage, dem Kampf und den Durchläufen, die auf der Seite eingestellt
+sind.
+
+**Jäger: WeintCodex weiß, womit gerechnet wurde.** Das Ergebnis im Spiel
+nennt jetzt auch Tier, Munition und Köcher des Sims, damit WeintCodex einen
+Tierwechsel als Grund für einen neuen Sim erkennt.
+
 ## 1.5.0
 
 Diese Neuerungen kamen am 17.12. kurz als „1.1.0“ heraus – unter einer

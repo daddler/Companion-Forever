@@ -29,6 +29,7 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | – | `items` in der Anfrage (Name, Qualität, Stufe, Verzauberung aus dem Spiel); Charakteransicht mit Werten von wowsims und Wert je Platz | Addon `modules/simexport.lua` (1.1.22.0), Companion `gui/widgets/paperdoll.py`, `core/sim/value.py` (1.5.0) | umgesetzt |
 | – | `talentInfo` in der Anfrage (Namen/Beschreibungen aller Talente aus dem Spiel); Talentbäume ansehen, ändern und mit eigenen Talenten simmen | Addon `modules/simexport.lua` (1.1.22.0), Companion `core/sim/talents.py`, `gui/widgets/talenttree.py` (1.5.0) | umgesetzt – nur Companion-Verlauf |
 | – | `hunter` in der Anfrage (Tier, Munition, Köcher aus dem Spiel); Begleiter wählbar | Addon `modules/simexport.lua` (1.1.23.0), Companion `core/sim/hunter.py` (1.5.0) | umgesetzt – nur Jäger |
+| – | Hinweisfenster „Neuer Sim empfohlen“ mit „Bereitlegen & neu laden“, `asked` in der Anfrage; Companion meldet den Knopfdruck von selbst und rechnet auf Wunsch sofort; `hunter` im Rückweg | Addon `modules/simprompt.lua` (1.1.24.0), Companion `core/sim/watch.py`, `gui/main_window.py` (1.6.0) | umgesetzt |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
 Die Anfrage ist bewusst **keine** Nachricht der Warteschlange
@@ -92,6 +93,8 @@ WeintCodex_SavedData.sim = {
         quiver = false,           -- angelegter Köcher/Munitionsbeutel (Klasse 11); false = keiner
         quiverN = "…",
       },
+      asked = 1797428290,         -- Addon ab 1.1.24.0: Knopf „Bereitlegen & neu laden“ gedrückt um
+                                  --   (Unixzeit); bleibt bis zum nächsten Druck; FEHLT = nie gedrückt
       candidates = {              -- Phase 4, FEHLT = nichts zu messen; nicht im fingerprint
         { item = "item:11815:0:0:0:0:0:0", slot = "Trinket0Slot" },
         { item = "item:19019", slot = "MainHandSlot", clear = "SecondaryHandSlot" },
@@ -165,6 +168,28 @@ Regeln, die beide Seiten einhalten müssen:
   Angriffstempo und Fähigkeiten aus der Begleiter-Vorlage von wowsims
   (der Client nennt sie nicht) – das steht im Ergebnis.
 
+- **`asked` ist der Knopfdruck, nicht die Anfrage** (seit Addon
+  1.1.24.0). Die Anfrage schreibt das Addon auch beim Abmelden und nach
+  jedem Teilewechsel; ob der Spieler simmen will, sagt nur `asked`. Die
+  Companion (ab 1.6.0, `core/sim/watch.py`) sieht alle 10 s nach, ob
+  sich ein Spielstand geändert hat (nur `stat()`), liest ihn dann und
+  meldet jede Anfrage, deren `asked` neuer ist als das zuletzt gemeldete
+  (`sim_seen_asked` in der Konfiguration) – als Einblendung „Rechnen“
+  (unvollständige Anfrage: „Ansehen“ mit dem Grund), bei verstecktem
+  Fenster als Sprechblase. Mit „Im Spiel bereitgelegte Sims sofort
+  rechnen“ (Seite *Sim*, ab Werk aus) startet sie gleich, mit Vorlage,
+  Kampf und Durchläufen der Seite. Nicht im `fingerprint`.
+- **Wann ein neuer Sim fällig ist, entscheidet das Addon**
+  (`modules/simprompt.lua`, `SP.Reasons`): noch kein Ergebnis, ab
+  `SR.STALE_SLOTS` (3) gewechselten Teilen, andere Talente, beim Jäger
+  anderes Tier/Munition/Köcher als im Sim (Fingerabdruck je Sim in
+  `SavedData.sim[…].hprints`; ohne ihn und ohne `hunter` im Ergebnis
+  „nicht gemerkt“), `wowsims` der Datei neuer als das des Ergebnisses.
+  **Nicht** das Alter allein – ein alter Sim mit gleicher Ausrüstung
+  stimmt noch. Höchstens einmal je Sitzung, nie im Kampf, im Bosskampf
+  oder tot; „Nicht mehr anzeigen“ = `SavedData.sim[…].prompt = false`
+  (dann die Chatzeile wie bis 1.1.23.0).
+
 Geschrieben wird die Anfrage 8 s nach dem Betreten der Welt, danach
 entprellt (2 s) bei `PLAYER_EQUIPMENT_CHANGED`, `PLAYER_LEVEL_UP`,
 `TRAIT_CONFIG_UPDATED`, `ACTIVE_COMBAT_CONFIG_CHANGED` und
@@ -218,6 +243,8 @@ WeintCodex_CompanionSim = {
       ["se"] = { ["Strength"] = 0.005, ["HitRating"] = 0.33, ... },
       ["warnings"] = { "…", ... },  -- fehlt, wenn leer
       ["raceFallback"] = true,      -- nur, wenn das Volk ersetzt wurde
+      ["hunter"] = { ["pet"] = "cat", ["text"] = "…" },   -- ab Companion 1.6.0, nur Jäger: womit
+                                    --   gerechnet wurde (nur zum Anzeigen/als „bekannt“)
       ["class"] = "PALADIN",        -- Klassentoken des Spiels (Phase 3)
       ["gear"] = { ["HeadSlot"] = 1001, ... },   -- gesimte Gegenstandsnummern je Platz (Phase 3)
       ["split"] = {                 -- nur bei Tanks: Bedrohung und Überleben getrennt (Phase 3)
