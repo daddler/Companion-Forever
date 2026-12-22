@@ -13,6 +13,10 @@ sagt nur der Knopf. Wann ein Sim fällig ist, entscheidet das Addon
 (es kennt Ausrüstung und Talente im Spiel); die Companion rendert und
 rechnet nur.
 
+Seit 1.7.0 schreibt das Addon (ab 1.1.29.0) auch ohne Knopf auf, dass ein
+Sim fällig ist (`due`, siehe core/sim/change.py). Gemeldet wird das einmal
+je Zeitpunkt - nicht nach jedem Ausloggen, und nicht zusätzlich zum Knopf.
+
 Kein Qt hier - das Fenster (`gui/main_window.py`) fragt, zeigt und
 startet.
 """
@@ -22,6 +26,12 @@ from __future__ import annotations
 SEEN_KEY = "sim_seen_asked"
 
 AUTO_KEY = "sim_auto_run"
+
+# 1.7.0: zuletzt gemeldete Fälligkeit je Charakter; fällige Sims auch ohne
+# den Knopf im Spiel rechnen (ab Werk aus).
+SEEN_DUE_KEY = "sim_seen_due"
+
+AUTO_DUE_KEY = "sim_auto_due"
 
 
 def due(characters, seen: dict) -> list:
@@ -53,10 +63,54 @@ def mark(seen: dict, requests) -> dict:
     return out
 
 
-def seen_of(config) -> dict:
+def due_unseen(overview, seen: dict) -> list:
+    """[(request, due)]: fällig, noch nicht gemeldet, und nicht schon per Knopf bereitgelegt."""
+
+    from core.sim import change
+
+    out = []
+    for req, reason in change.open_due(overview):
+        if req.asked and req.asked >= reason["at"]:
+            continue
+        try:
+            last = int(seen.get(req.key) or 0)
+        except (TypeError, ValueError):
+            last = 0
+        if reason["at"] > last:
+            out.append((req, reason))
+    return out
+
+
+def mark_due(seen: dict, items) -> dict:
+    out = dict(seen or {})
+    for req, reason in items or []:
+        out[req.key] = int(reason["at"])
+    return out
+
+
+def seen_of(config, key: str = SEEN_KEY) -> dict:
     data = getattr(config, "data", None)
-    value = data.get(SEEN_KEY) if isinstance(data, dict) else None
+    value = data.get(key) if isinstance(data, dict) else None
     return dict(value) if isinstance(value, dict) else {}
+
+
+def auto_due(config) -> bool:
+    """Fällige Sims ohne Knopf im Spiel rechnen? Ab Werk aus."""
+
+    data = getattr(config, "data", None)
+    return bool(data.get(AUTO_DUE_KEY, False)) if isinstance(data, dict) else False
+
+
+def due_message(req, reason: dict) -> tuple[str, bool]:
+    from core.sim import change
+
+    who = req.name + (f" ({req.realm})" if req.realm else "")
+    why = change.due_text(reason)
+    text = f"{who}: neuer Sim empfohlen" + (f" – {why}." if why else ".")
+    problems = req.problems()
+    if problems:
+        return f"{text} {problems[0]}", False
+    return text, True
 
 
 def auto_run(config) -> bool:

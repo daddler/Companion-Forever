@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 from core.sim import catalog, history, service, wowsims
 from core.sim import fight as sim_fight
 from core.sim import hunter as sim_hunter
+from core.sim import change as sim_change
 from core.sim import watch as sim_watch
 from core.sim import profiles as sim_profiles
 from core.sim import results as sim_results
@@ -475,6 +476,22 @@ class SimPage(Page):
 
         controls.addWidget(self.auto_box)
 
+        # 1.7.0: was WeintCodex (ab 1.1.29.0) ohne Knopf für fällig hält.
+        self.auto_due_box = QCheckBox("Fällige Sims auch ohne Knopf im Spiel rechnen")
+
+        self.auto_due_box.setToolTip(
+            "WeintCodex merkt sich beim Neuladen und Abmelden, ob ein neuer Sim fällig ist – etwa "
+            "weil du neue Teile eine halbe Stunde getragen hast. Mit diesem Haken rechnet die "
+            "Companion dann gleich, und beim nächsten Einloggen stimmen die Vergleiche wieder. "
+            "Der Sim lastet den Rechner einen Moment aus."
+        )
+
+        self.auto_due_box.setChecked(sim_watch.auto_due(getattr(manager, "config", None)))
+
+        self.auto_due_box.toggled.connect(self._on_auto_due)
+
+        controls.addWidget(self.auto_due_box)
+
         self.fight_line = muted_label()
 
         self.fight_line.setWordWrap(True)
@@ -500,6 +517,15 @@ class SimPage(Page):
         self.status = muted_label()
 
         controls.addWidget(self.status)
+
+        # 1.7.0: was sich seit dem Sim geändert hat, und ob WeintCodex einen neuen empfiehlt.
+        self.change_note = muted_label()
+
+        self.change_note.setWordWrap(True)
+
+        self.change_note.setVisible(False)
+
+        controls.addWidget(self.change_note)
 
         column.addWidget(controls)
 
@@ -1128,8 +1154,11 @@ class SimPage(Page):
 
             if not record:
                 done = "-"
+            elif sim_change.due_of(req, record):
+                done = "neuer empfohlen"
             elif service.stale(req, record):
-                done = "veraltet"
+                n = sum(1 for c in self._changes(req, record) if c["kind"] == "item")
+                done = f"veraltet ({sim_change.count_text(n)})" if n else "veraltet"
             else:
                 done = time.strftime("%d.%m. %H:%M", time.localtime(record.get("at") or 0))
 
@@ -1160,7 +1189,53 @@ class SimPage(Page):
         if n == 0:
             return "Noch keine Anfrage aus dem Spiel."
 
-        return "Ein Charakter wartet auf einen Sim." if n == 1 else f"{n} Charaktere mit Sim-Anfrage."
+        #
+        # Bis 1.6.0 hieß es bei jedem Charakter mit Anfrage "wartet auf
+        # einen Sim" - auch, wenn der Sim gerade gerechnet war.
+        #
+        due = len(sim_change.open_due(self.data))
+
+        if due:
+            return "Für einen Charakter ist ein neuer Sim fällig." if due == 1 \
+                else f"Für {due} Charaktere ist ein neuer Sim fällig."
+
+        return "Ein Charakter mit Sim-Anfrage." if n == 1 else f"{n} Charaktere mit Sim-Anfrage."
+
+    def _changes(self, req, record) -> list:
+        """Was sich gegenüber diesem Ergebnis geändert hat (core/sim/change.py)."""
+
+        return sim_change.gear_changes(req, record, sim_change.run_of(self.data.runs.get(req.key), record),
+                                       self.data.names)
+
+    def change_text(self, req) -> str:
+        """Der Satz unter den Knöpfen - leer, wenn der Sim noch passt."""
+
+        record = sim_profiles.for_request(self.data.profiles, self.data.store, req.key, req) if req else None
+
+        if not record:
+            return ""
+
+        due = sim_change.due_of(req, record)
+
+        if not due and not service.stale(req, record):
+            return ""
+
+        changes = self._changes(req, record)
+
+        talents = sim_change.talents_changed(req, record,
+                                             sim_change.run_of(self.data.runs.get(req.key), record))
+
+        bits = [sim_change.describe(changes)] if changes else []
+
+        if talents:
+            bits.append("Talente geändert")
+
+        if due:
+            bits += [sim_change.WHY[w] for w in due["why"] if w in ("hunter", "wowsims")]
+
+        head = "Neuer Sim empfohlen." if due else "Seit dem letzten Sim geändert."
+
+        return head + (" " + " · ".join(bits) if bits else "")
 
     # --------------------------------------------------
 
@@ -1947,6 +2022,12 @@ class SimPage(Page):
 
         self.start_button.setEnabled(ok and self.template_box.count() > 0)
 
+        note = self.change_text(req) if not running else ""
+
+        self.change_note.setText(note)
+
+        self.change_note.setVisible(bool(note))
+
         for w in (self.template_box, self.kind_box, self.pet_box, self.iterations_box, self.tree, self.custom):
             w.setEnabled(not running)
 
@@ -2204,12 +2285,20 @@ class SimPage(Page):
 
     def _on_auto(self, on: bool):
 
+        self._save_switch(sim_watch.AUTO_KEY, on)
+
+    def _on_auto_due(self, on: bool):
+
+        self._save_switch(sim_watch.AUTO_DUE_KEY, on)
+
+    def _save_switch(self, key: str, on: bool):
+
         config = getattr(self.manager, "config", None)
 
         if config is None:
             return
 
-        config.data[sim_watch.AUTO_KEY] = bool(on)
+        config.data[key] = bool(on)
 
         try:
             config.save()

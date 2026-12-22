@@ -31,6 +31,7 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | – | `hunter` in der Anfrage (Tier, Munition, Köcher aus dem Spiel); Begleiter wählbar | Addon `modules/simexport.lua` (1.1.23.0), Companion `core/sim/hunter.py` (1.5.0) | umgesetzt – nur Jäger |
 | – | Sim-Profile je Charakter (benannt, Standard wählbar), `tfp` in der Anfrage, `profiles` im Rückweg; Codex wählt nach den gelernten Talenten | Addon `modules/simresults.lua` (1.1.24.0), Companion `core/sim/profiles.py`, `gui/pages/sim.py` (1.6.0) | umgesetzt |
 | – | Hinweisfenster „Neuer Sim empfohlen“ mit „Bereitlegen & neu laden“, `asked` in der Anfrage; Companion meldet den Knopfdruck von selbst und rechnet auf Wunsch sofort; `hunter` im Rückweg | Addon `modules/simprompt.lua` (1.1.24.0), Companion `core/sim/watch.py`, `gui/main_window.py` (1.6.0) | umgesetzt |
+| – | `due`: ein Sim ist fällig, mit Zeitpunkt und Gründen (Tragezeit der Teile); Companion meldet es ohne Knopf, Aufgabe auf der Übersicht, Zahl am Eintrag „Sim“, geänderte Plätze auf der Seite, auf Wunsch sofort rechnen | Addon `modules/simprompt.lua`, `modules/simresults.lua` (1.1.29.0), Companion `core/sim/change.py`, `core/sim/watch.py` (1.7.0) | umgesetzt |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
 Die Anfrage ist bewusst **keine** Nachricht der Warteschlange
@@ -57,6 +58,12 @@ WeintCodex_SavedData.sim = {
     logins60 = 3,             -- echte Anmeldungen auf Stufe 60 (kein /reload)
     level    = 60,            -- Stufe beim letzten Ein-/Ausschalten (Addon 1.1.18.0);
                               -- request.level geht vor. Fehlt beides: unbekannt, nicht 60
+    due      = {              -- Addon ab 1.1.29.0; FEHLT = kein neuer Sim fällig
+      at    = 1797428290,     -- seit wann (Unixzeit); bleibt, solange Ergebnis und Gründe dieselben sind
+      why   = { "gear", "talents" },   -- "first" (noch kein Sim), "gear", "talents", "hunter", "wowsims"
+      slots = { "HeadSlot", "Finger0Slot" },   -- gewechselte Plätze (auch solche, die allein nicht reichen)
+      of    = "…",            -- nur fürs Addon (Vergleich, ob sich der Grund geändert hat)
+    },
     request  = {              -- nur bei enabled == true und Stufe 60, sonst fehlt das Feld
       v           = 1,        -- Fassung dieses Vertrags
       updated     = 1797400000,   -- time() beim Schreiben
@@ -184,14 +191,33 @@ Regeln, die beide Seiten einhalten müssen:
   Kampf und Durchläufen der Seite. Nicht im `fingerprint`.
 - **Wann ein neuer Sim fällig ist, entscheidet das Addon**
   (`modules/simprompt.lua`, `SP.Reasons`): noch kein Ergebnis, ab
-  `SR.STALE_SLOTS` (3) gewechselten Teilen, andere Talente, beim Jäger
+  `SR.STALE_SLOTS` (3) gewechselten Teilen sofort, davor sobald ein neues
+  Teil insgesamt `SR.WORN_SECS` (30 Minuten Spielzeit, ohne AFK) getragen
+  wurde (seit 1.1.29.0; Tragezeit in `SavedData.sim[…].worn`; vertauschte
+  Ringe/Schmuckstücke und eine Angel sind kein Wechsel), andere Talente, beim Jäger
   anderes Tier/Munition/Köcher als im Sim (Fingerabdruck je Sim in
   `SavedData.sim[…].hprints`; ohne ihn und ohne `hunter` im Ergebnis
   „nicht gemerkt“), `wowsims` der Datei neuer als das des Ergebnisses.
   **Nicht** das Alter allein – ein alter Sim mit gleicher Ausrüstung
-  stimmt noch. Höchstens einmal je Sitzung, nie im Kampf, im Bosskampf
+  stimmt noch. Höchstens einmal am Tag (`SavedData.sim[…].told`; früher nur
+  mit neuem Grund oder drei weiteren Teilen; bis 1.1.28.0 einmal je
+  Sitzung, also nach jedem Reload), nie im Kampf, im Bosskampf
   oder tot; „Nicht mehr anzeigen“ = `SavedData.sim[…].prompt = false`
   (dann die Chatzeile wie bis 1.1.23.0).
+- **`due` ist die Meinung des Addons, die Companion leitet nichts selbst
+  ab** (Addon 1.1.29.0, Companion 1.7.0). Sie prüft nur, ob der Grund
+  erledigt ist, denn die Datei ändert sich erst beim nächsten Neuladen:
+  `core/sim/change.due_of` – erledigt, wenn das geltende Ergebnis denselben
+  `fingerprint` hat **und** nach `due.at` gerechnet wurde (der zweite Teil
+  wegen `wowsims`: dort ist der Fingerabdruck von vornherein gleich).
+  Gemeldet wird je `at` einmal (`sim_seen_due`), nicht zusätzlich zu einem
+  Knopfdruck, der danach kam (`asked >= due.at`). Unbekannte Schlüssel in
+  `why` werden nicht gedeutet. „Fällige Sims auch ohne Knopf im Spiel
+  rechnen“ (`sim_auto_due`) ist ein eigener Haken, ab Werk aus – wer
+  `sim_auto_run` eingeschaltet hat, hat nur dem Knopf zugestimmt.
+- **Welche Teile anders sind**, zeigt die Companion aus dem Vergleich der
+  Anfrage mit dem Lauf (`gear_changes`); das ist Anzeige, keine
+  Empfehlung. Ein `unknown`-Platz ist dabei nie „leer“.
 
 Geschrieben wird die Anfrage 8 s nach dem Betreten der Welt, danach
 entprellt (2 s) bei `PLAYER_EQUIPMENT_CHANGED`, `PLAYER_LEVEL_UP`,

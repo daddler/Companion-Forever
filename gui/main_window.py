@@ -811,6 +811,8 @@ class MainWindow(QMainWindow):
 
         self._sim_loader.changed.connect(self._announce_sim)
 
+        self._sim_loader.changed.connect(self._on_sim_loaded)
+
         self._sim_timer = QTimer(self)
 
         self._sim_timer.setInterval(self.SIM_WATCH_MS)
@@ -826,7 +828,18 @@ class MainWindow(QMainWindow):
         if not wowsims.supported() or not getattr(self.manager.state, "wow_path", None):
             return
 
+        # Ein eben gerechneter Sim erledigt den Grund, ohne dass sich der
+        # Spielstand ändert - deshalb hier und nicht nur beim Lesen.
+        self._mark_sim_due()
+
         self._sim_loader.request()
+
+    def _mark_sim_due(self):
+        """1.7.0: Zahl am Eintrag „Sim“ - Charaktere mit fälligem Sim."""
+
+        from core.sim import change
+
+        self.nav.setSimBadge(len(change.open_due(self._sim_loader.result)))
 
     def _announce_sim(self, data):
 
@@ -836,10 +849,14 @@ class MainWindow(QMainWindow):
 
         fresh = watch.due(getattr(data, "characters", []), watch.seen_of(config))
 
-        if not fresh:
+        overdue = watch.due_unseen(data, watch.seen_of(config, watch.SEEN_DUE_KEY))
+
+        if not fresh and not overdue:
             return
 
         config.data[watch.SEEN_KEY] = watch.mark(watch.seen_of(config), fresh)
+
+        config.data[watch.SEEN_DUE_KEY] = watch.mark_due(watch.seen_of(config, watch.SEEN_DUE_KEY), overdue)
 
         try:
             config.save()
@@ -847,11 +864,14 @@ class MainWindow(QMainWindow):
         except Exception as exc:  # gemeldet wird trotzdem; schlimmstenfalls einmal mehr
             self.manager.logger.warning(f"Sim-Meldung nicht gemerkt: {exc}")
 
-        for req in fresh:
+        # Erst die Knopfdrücke, dann (1.7.0) was das Addon ohne Knopf für fällig hält.
+        news = [(req, *watch.message(req), watch.auto_run(config)) for req in fresh]
 
-            text, ready = watch.message(req)
+        news += [(req, *watch.due_message(req, reason), watch.auto_due(config)) for req, reason in overdue]
 
-            if ready and watch.auto_run(config):
+        for req, text, ready, auto in news:
+
+            if ready and auto:
 
                 page = self._ensure_page(PageId.SIM)
 
@@ -872,6 +892,10 @@ class MainWindow(QMainWindow):
                 toast.actionTriggered.connect(partial(self._open_sim_page, req.key, ready))
 
             self._announce_in_tray(text)
+
+    def _on_sim_loaded(self, _data):
+
+        self._mark_sim_due()
 
     def _open_sim_page(self, key: str, run: bool = False):
 

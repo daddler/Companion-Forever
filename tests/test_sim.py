@@ -1811,3 +1811,237 @@ def test_page_lists_profiles_and_changes_them(monkeypatch):
     assert sim_profiles.active_name(disk["store"], "Testa-Realm") == "Vergeltung"
     assert len(disk["written"]) == 3
     assert page.profile_tree.topLevelItemCount() == 1
+
+
+# --------------------------------------------------
+# 1.7.0: fällig ohne Knopf (Codex ab 1.1.29.0) und was sich geändert hat
+# --------------------------------------------------
+
+from core.sim import change as sim_change  # noqa: E402
+
+
+def saved_due(due, **request) -> dict:
+    data = saved(**request)
+    data["sim"]["Testa-Realm"]["due"] = due
+    return data
+
+
+DUE = {"at": 1700, "why": {1: "gear"}, "slots": {1: "HeadSlot", 2: "Finger0Slot"}}
+
+
+def test_due_is_read_and_a_broken_one_is_not_a_reason():
+
+    req = parse_requests(saved_due(DUE)).get("Testa-Realm")
+    assert req.due == {"at": 1700, "why": ["gear"], "slots": ["HeadSlot", "Finger0Slot"]}
+
+    for broken in (None, "x", {"at": 0, "why": {1: "gear"}}, {"at": 5, "why": {}}, {"why": {1: "gear"}}):
+        assert parse_requests(saved_due(broken)).get("Testa-Realm").due is None
+
+
+def test_due_is_done_only_by_a_newer_sim_of_the_same_request():
+
+    req = parse_requests(saved_due(DUE)).get("Testa-Realm")
+
+    assert sim_change.due_of(req, None) == req.due
+    assert sim_change.due_of(req, {"fingerprint": "alt", "at": 9000}) == req.due
+    # Gleiche Ausrüstung, aber vor dem Grund gerechnet (neuere wowsims-Fassung): offen.
+    assert sim_change.due_of(req, {"fingerprint": "f1", "at": 1600}) == req.due
+    assert sim_change.due_of(req, {"fingerprint": "f1", "at": 1700}) is None
+
+    req.enabled = False
+    assert sim_change.due_of(req, None) is None
+    low = parse_requests(saved_due(DUE, level=59)).get("Testa-Realm")
+    assert sim_change.due_of(low, None) is None
+
+
+def test_due_text_names_slots_and_never_guesses_an_unknown_reason():
+
+    assert sim_change.due_text({"why": ["gear", "talents"], "slots": ["HeadSlot", "Finger0Slot"]}) \
+        == "2 Teile gewechselt (Kopf, Finger 1), Talente geändert"
+    assert sim_change.due_text({"why": ["gear"], "slots": ["HeadSlot"]}) == "1 Teil gewechselt (Kopf)"
+    assert sim_change.due_text({"why": ["mondphase"], "slots": []}) == ""
+
+
+def test_due_is_announced_once_and_not_on_top_of_the_button():
+
+    chars = parse_requests(saved_due(DUE)).characters
+    data = service.SimOverview(chars, {})
+    news = sim_watch.due_unseen(data, {})
+    assert [r.key for r, _ in news] == ["Testa-Realm"]
+    seen = sim_watch.mark_due({}, news)
+    assert seen == {"Testa-Realm": 1700} and sim_watch.due_unseen(data, seen) == []
+
+    text, ready = sim_watch.due_message(*news[0])
+    assert ready and "neuer Sim empfohlen" in text and "Kopf, Finger 1" in text
+
+    # Danach den Knopf gedrückt: der meldet sich selbst.
+    pressed = service.SimOverview(parse_requests(saved_due(DUE, asked=1800)).characters, {})
+    assert sim_watch.due_unseen(pressed, {}) == []
+    # Ein Knopfdruck von früher deckt den neuen Grund nicht ab.
+    earlier = service.SimOverview(parse_requests(saved_due(DUE, asked=1500)).characters, {})
+    assert len(sim_watch.due_unseen(earlier, {})) == 1
+
+    assert sim_watch.auto_due(_Config()) is False
+    assert sim_watch.auto_due(_Config({sim_watch.AUTO_KEY: True})) is False
+
+
+def _worn(**gear):
+    return SimRequest(key="Testa-Realm", version=1, level=60, enabled=True, fingerprint="neu",
+                      gear={k: f"item:{v}" for k, v in gear.items()})
+
+
+def test_gear_changes_by_slot_and_swapped_rings_are_no_change():
+
+    rec = {"fingerprint": "alt", "at": 1, "gear": {"HeadSlot": 1, "Finger0Slot": 10, "Finger1Slot": 11}}
+
+    assert sim_change.gear_changes(_worn(HeadSlot=1, Finger0Slot=11, Finger1Slot=10), rec) == []
+
+    got = sim_change.gear_changes(_worn(HeadSlot=2, Finger0Slot=11, Finger1Slot=12), rec, names={2: "Helm"})
+    assert [(c["slot"], c["before"], c["after"]) for c in got] == [
+        ("HeadSlot", "Nummer 1", "Helm"), ("Finger1Slot", "Nummer 10", "Nummer 12")]
+    assert sim_change.describe(got).startswith("Kopf: Nummer 1 → Helm")
+
+    # Abgelegt ist leer - ein nicht geladener Platz aber unbekannt.
+    req = _worn(Finger0Slot=10, Finger1Slot=11)
+    assert [c["after"] for c in sim_change.gear_changes(req, rec)] == [""]
+    req.unknown = ["HeadSlot"]
+    assert sim_change.gear_changes(req, rec) == []
+
+    # Ohne gemerkte Ausrüstung: keine Aussage, nicht "alles neu".
+    assert sim_change.gear_changes(req, {"fingerprint": "alt"}) == []
+
+
+def test_an_enchant_shows_only_when_the_run_remembers_it():
+
+    rec = {"fingerprint": "alt", "at": 1, "gear": {"HeadSlot": 1}}
+    req = SimRequest(key="Testa-Realm", version=1, level=60, enabled=True, fingerprint="neu",
+                     gear={"HeadSlot": "item:1:99"})
+    assert sim_change.gear_changes(req, rec) == []
+    run = {"fingerprint": "alt", "at": 1, "gearStrings": {"HeadSlot": "item:1:7"}}
+    got = sim_change.gear_changes(req, rec, run)
+    assert [c["kind"] for c in got] == ["detail"] and "Verzauberung" in sim_change.describe(got)
+
+
+def test_talents_changed_is_unknown_without_talents():
+
+    req = SimRequest(key="Testa-Realm", tfp="t2", talents={1: 2})
+    assert sim_change.talents_changed(req, {"tfp": "t1"}) is True
+    assert sim_change.talents_changed(req, {"tfp": "t2"}) is False
+    assert sim_change.talents_changed(req, {"at": 1}) is None
+    assert sim_change.talents_changed(req, {"at": 1}, {"talentRanks": {"1": 2}}) is False
+
+
+def test_window_announces_a_due_sim_and_runs_it_only_with_its_own_switch(monkeypatch):
+
+    import os
+    import types
+
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from gui.main_window import MainWindow
+
+    toasts, started, badges = [], [], []
+
+    class Toast:
+        def __init__(self):
+            self.actionTriggered = types.SimpleNamespace(connect=lambda fn: None)
+
+    config = _Config({sim_watch.AUTO_KEY: True})
+    config.save = lambda: None
+    page = types.SimpleNamespace(start_for=lambda key: started.append(key) or True)
+    stub = types.SimpleNamespace(
+        manager=types.SimpleNamespace(config=config, logger=None),
+        notify=lambda text, variant="ok", action="": toasts.append((text, action)) or Toast(),
+        _announce_in_tray=lambda text: None,
+        _ensure_page=lambda page_id: page,
+        _open_sim_page=lambda key, run=False: None,
+        nav=types.SimpleNamespace(setSimBadge=badges.append),
+    )
+
+    def overview(at, store=None):
+        req = request_for(catalog.template(RET), enabled=True)
+        req.due = {"at": at, "why": ["gear"], "slots": ["HeadSlot"]}
+        return service.SimOverview([req], store or {})
+
+    # "Bereitgelegte sofort rechnen" gilt nur dem Knopf.
+    MainWindow._announce_sim(stub, overview(1700))
+    assert started == [] and toasts[0][1] == "Rechnen" and "Kopf" in toasts[0][0]
+    MainWindow._announce_sim(stub, overview(1700))
+    assert len(toasts) == 1
+
+    config.data[sim_watch.AUTO_DUE_KEY] = True
+    MainWindow._announce_sim(stub, overview(1800))
+    assert started == ["Testa-Realm"] and toasts[1][1] == "" and "läuft" in toasts[1][0]
+
+    # Die Zahl verschwindet, sobald gerechnet ist - auch ohne neuen Spielstand.
+    stub._sim_loader = types.SimpleNamespace(result=overview(1800))
+    MainWindow._mark_sim_due(stub)
+    stub._sim_loader.result.store["Testa-Realm"] = {"fingerprint": "f1", "at": 1900}
+    MainWindow._mark_sim_due(stub)
+    assert badges == [1, 0]
+
+
+def test_page_shows_what_changed_and_no_longer_claims_everyone_waits(monkeypatch):
+
+    import os
+    import types
+
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+
+    from gui.pages import sim as sim_page
+
+    monkeypatch.setattr(sim_page.wowsims, "supported", lambda: True)
+
+    config = _Config()
+    config.save = lambda: None
+    manager = types.SimpleNamespace(state=types.SimpleNamespace(wow_path="/wow", addon_path=None), config=config)
+    page = sim_page.SimPage(manager)
+
+    req = request_for(catalog.template(RET), enabled=True)
+    rec = {"fingerprint": "f1", "at": 1900, "title": "Vergeltung", "gear": {"HeadSlot": 1001, "FeetSlot": 4242}}
+
+    def show(record):
+        page.loader.result = service.SimOverview([req], {req.key: record})
+        page._on_loaded(page.loader.result)
+
+    show(rec)
+    assert page.change_text(req) == "" and not page.change_note.isVisibleTo(page)
+    assert "wartet" not in page._title()
+
+    show(dict(rec, fingerprint="alt", gear={"HeadSlot": 7, "FeetSlot": 4242}))
+    assert page.tree.topLevelItem(0).text(3) == "veraltet (1 Teil)"
+    assert page.change_note.text().startswith("Seit dem letzten Sim geändert. Kopf: Nummer 7")
+
+    req.due = {"at": 2000, "why": ["gear"], "slots": ["HeadSlot"]}
+    show(dict(rec, fingerprint="alt", gear={"HeadSlot": 7, "FeetSlot": 4242}))
+    assert page.tree.topLevelItem(0).text(3) == "neuer empfohlen"
+    assert page.change_note.text().startswith("Neuer Sim empfohlen.") and "fällig" in page._title()
+
+    page.auto_due_box.setChecked(True)
+    assert config.data[sim_watch.AUTO_DUE_KEY] is True and sim_watch.AUTO_KEY not in config.data
+
+
+def test_overview_lists_a_due_sim_from_what_is_already_read():
+
+    import types
+
+    pytest.importorskip("PySide6")
+
+    from gui.pages.overview import OverviewPage
+
+    emitted = []
+    req = request_for(catalog.template(RET), enabled=True)
+    req.due = {"at": 5, "why": ["gear"], "slots": ["HeadSlot"]}
+    stub = types.SimpleNamespace(manager=types.SimpleNamespace(), _open_sim=lambda: emitted.append(1))
+    assert OverviewPage._sim_tasks(stub) == []
+    stub.manager._sim_loader = types.SimpleNamespace(result=service.SimOverview([req], {}))
+    (task,) = OverviewPage._sim_tasks(stub)
+    assert "Testa" in task.title and task.detail == "1 Teil gewechselt (Kopf)" and task.action
+    task.on_action()
+    assert emitted == [1]

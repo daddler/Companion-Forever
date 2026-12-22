@@ -91,6 +91,11 @@ class SimRequest:
     # (core/sim/profiles.py). "" bei älterem Addon.
     tfp: str = ""
 
+    # 1.7.0 (Addon ab 1.1.29.0): im Spiel ist ein neuer Sim fällig -
+    # {"at": seit wann, "why": [Schlüssel], "slots": [Plätze]}. None: nicht
+    # fällig oder älteres Addon (core/sim/change.py).
+    due: dict | None = None
+
     @property
     def name(self) -> str:
         return self.key.split("-", 1)[0]
@@ -182,6 +187,16 @@ def _hunter(raw) -> dict | None:
     return out
 
 
+def _due(raw) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    at = _int(raw.get("at"))
+    why = [w for w in _list(raw.get("why")) if isinstance(w, str) and w]
+    if not at or at <= 0 or not why:
+        return None
+    return {"at": at, "why": why, "slots": [s for s in _list(raw.get("slots")) if isinstance(s, str) and s]}
+
+
 def parse_requests(saved) -> SimRequests:
     out = SimRequests()
     sim = saved.get("sim") if isinstance(saved, dict) else None
@@ -196,6 +211,7 @@ def parse_requests(saved) -> SimRequests:
         # Stufe auch ohne Anfrage (Addon ab 1.1.18.0, beim Ein-/Ausschalten),
         # damit ein abgelehnter 60er als 60er erscheint.
         req.level = _int(entry.get("level"))
+        req.due = _due(entry.get("due"))
         raw = entry.get("request")
         if isinstance(raw, dict):
             req.version = _int(raw.get("v")) or 0

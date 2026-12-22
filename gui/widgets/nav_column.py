@@ -819,6 +819,17 @@ class NavColumn(QFrame):
 
         item.setBadge("warn", str(pending))
 
+    def setSimBadge(self, count: int):
+        """
+        1.7.0: so viele Charaktere haben einen fälligen Sim
+        (`core/sim/change.open_due`). Null zeigt nichts.
+        """
+
+        item = self.items.get(PageId.SIM)
+
+        if item is not None:
+            item.setBadge("warn" if count else None, str(count) if count else "")
+
 
 class _AccountButton(QFrame):
     """

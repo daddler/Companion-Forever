@@ -2,6 +2,31 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.7.0
+
+**Sim: die Companion sagt von selbst, wenn ein neuer fällig ist.** Bisher
+meldete sie sich nur, wenn du im Spiel „Bereitlegen & neu laden“ gedrückt
+hast – gewechselte Teile blieben still. WeintCodex (ab 1.1.29.0) schreibt
+jetzt beim Neuladen und Abmelden auf, ob und warum ein neuer Sim fällig
+ist, zum Beispiel weil du zwei neue Teile länger als eine halbe Stunde
+getragen hast. Die Companion meldet das einmal mit „Rechnen“, zeigt es als
+Aufgabe auf der Übersicht und als Zahl am Eintrag *Sim*. Hast du den Sim
+gerechnet, verschwindet beides.
+
+**Was sich geändert hat, steht dabei.** Auf der Seite *Sim* siehst du
+unter den Knöpfen, welche Plätze anders belegt sind als beim letzten Sim,
+mit altem und neuem Gegenstand, auch bei anderer Verzauberung. Vertauschte
+Ringe zählen nicht als Wechsel. In der Liste steht „neuer empfohlen“ oder
+„veraltet (2 Teile)“ statt nur „veraltet“.
+
+**Fällige Sims auf Wunsch von selbst rechnen.** Mit dem neuen Haken
+„Fällige Sims auch ohne Knopf im Spiel rechnen“ (ab Werk aus) rechnet die
+Companion nach dem Abmelden gleich. Beim nächsten Einloggen stimmen die
+Vergleiche im Spiel wieder.
+
+**Behoben:** Die Überschrift der Seite sagte „Ein Charakter wartet auf
+einen Sim“, auch wenn er gerade gerechnet war.
+
 ## 1.6.0
 
 **Sim: die Companion merkt, wenn du im Spiel einen Sim bereitlegst.**

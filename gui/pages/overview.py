@@ -2381,7 +2381,54 @@ class OverviewPage(Page):
 
         tasks.extend(self._character_tasks())
 
+        tasks.extend(self._sim_tasks())
+
         return tasks
+
+    def _sim_tasks(self) -> list:
+        """
+        1.7.0: fällige Sims - was WeintCodex im Spiel dafür hält.
+
+        Gelesen wird nur, was der Lader des Fensters schon hat
+        (`MainWindow._start_sim_watch`), nie die Datei selbst.
+        """
+
+        loader = getattr(self.manager, "_sim_loader", None)
+
+        if loader is None:
+            return []
+
+        from core.sim import change
+
+        due = change.open_due(loader.result)
+
+        if not due:
+            return []
+
+        req, reason = due[0]
+
+        if len(due) == 1:
+            title = f"Neuer Sim empfohlen für {req.name}"
+            detail = change.due_text(reason)
+        else:
+            title = f"Neuer Sim empfohlen bei {len(due)} Charakteren"
+            detail = ", ".join(r.name for r, _ in due[:4])
+
+        return [Task(
+            key="sim-due",
+            title=title,
+            detail=detail,
+            action="Sim öffnen",
+            on_action=self._open_sim,
+            urgency=URGENCY_DUE,
+            icon="academy",
+        )]
+
+    def _open_sim(self):
+
+        from gui.navigation import PageId
+
+        self.pageRequested.emit(PageId.SIM)
 
     def _character_tasks(self) -> list:
         """
