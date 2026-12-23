@@ -179,7 +179,7 @@ class _Canvas(QWidget):
 
     def _label_curve(self, painter, curve, y, h):
         top = max((v for _, v in curve), default=0)
-        self._caption(painter, y, h, "Schaden je Sekunde", f"max {_number(top)}")
+        self._caption(painter, y, h, f"{self.owner.measured} je Sekunde", f"max {_number(top)}")
 
     def _draw_curve(self, painter, curve, y, h, left, right):
         top = max((v for _, v in curve), default=0)
@@ -200,7 +200,7 @@ class _Canvas(QWidget):
         half = (curve[1][0] - curve[0][0]) / 2 if len(curve) > 1 else 1.0
         for t, v in curve:
             self._hits.append((QRectF(self._x(t - half), y, 2 * half * self._scale(), h),
-                               f"{clock(t - half)} bis {clock(t + half)}\n{_number(v)} Schaden je Sekunde"))
+                               f"{clock(t - half)} bis {clock(t + half)}\n{_number(v)} {self.owner.measured} je Sekunde"))
 
     # Ablauf
 
@@ -325,6 +325,7 @@ class CastTimeline(QWidget):
         super().__init__(parent)
         self._from, self._to = 0.0, 1.0
         self._start, self._span = 0.0, 1.0
+        self.measured = "Schaden"        # woran der Lauf gemessen wird, bei Heilern "Heilung"
         self.names = str
         self.icons = lambda key: ""
         col = QVBoxLayout(self)

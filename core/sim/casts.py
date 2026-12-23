@@ -102,8 +102,8 @@ def _unit_rows(unit, n: int, seconds: float) -> list[dict]:
         for name, short in ((DAMAGE, "dps"), (HEALING, "hps")):
             if row[name]:
                 item[short] = round(row[name] / n / seconds, 2)
-        if landed and row[DAMAGE]:
-            item["avg"] = round(row[DAMAGE] / landed)
+        if landed and (row[DAMAGE] or row[HEALING]):
+            item["avg"] = round((row[DAMAGE] or row[HEALING]) / landed)
         out.append(item)
     out.sort(key=lambda r: (-(r.get("dps") or 0), -(r.get("hps") or 0), -(r.get("casts") or 0)))
     return out
@@ -309,19 +309,21 @@ def timeline_of(result, player_index: int = 1) -> dict:
         target = who.startswith("Target")
         if not key or not (unit is not None or (target and key in own_spells)):
             continue
-        slot = (key, "ziel" if target else ("du" if unit == 0 else "tier"))
+        # Je Ziel getrennt mitgezählt: sonst beendet das Ablaufen am einen den Balken am anderen.
+        slot = (key, "ziel" if target else ("du" if unit == 0 else "tier"), who)
         if m.group(1) == "gained":
             open_auras.setdefault(slot, at)
         else:
             start = open_auras.pop(slot, None)
             if start is not None:
-                auras.setdefault(slot, []).append([start, at])
+                auras.setdefault(slot[:2], []).append([start, at])
     for slot, start in open_auras.items():
-        auras.setdefault(slot, []).append([start, end])
+        auras.setdefault(slot[:2], []).append([start, end])
 
     rows = []
     for (key, where), spans in auras.items():
-        spans = [[round(max(a, 0.0), 2), round(min(b, end), 2)] for a, b in spans if b > 0 and b > a]
+        # Auf mehreren Zielen zugleich zählt einmal: "an mindestens einem Ziel".
+        spans = _joined([[round(max(a, 0.0), 2), round(min(b, end), 2)] for a, b in spans if b > 0 and b > a])
         up = sum(b - a for a, b in spans)
         # Kurzes Aufblitzen (Warteschlangen, 0 s) und Dauerbuffs sind kein Verlauf.
         if spans and up >= 1.0 and up < 0.98 * end:
@@ -343,6 +345,18 @@ def timeline_of(result, player_index: int = 1) -> dict:
     return out
 
 
+def _joined(spans: list) -> list:
+    """Überlappende Zeiträume zu einem."""
+
+    out: list = []
+    for a, b in sorted(spans):
+        if out and a < out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
 def _thin(points: list, limit: int) -> list:
     if len(points) <= limit:
         return points
@@ -357,7 +371,15 @@ def _thin(points: list, limit: int) -> list:
 AUTO_KEYS = ("main", "off", "shoot")
 
 
-def lanes(example: dict, label) -> dict:
+def rate(example: dict, healing: bool = False) -> float:
+    """Schaden (oder Heilung) pro Sekunde des Beispielkampfes."""
+
+    end = example.get("end") or 0
+    total = sum(h[1] for h in example.get("hits") or [] if (len(h) > 6) == healing)
+    return round(total / end, 1) if end > 0 else 0.0
+
+
+def lanes(example: dict, label, healing: bool = False) -> dict:
     """
     Der Beispielkampf in Zeilen je Name (`label`: Schlüssel -> Name):
       {"sequence": [(t, Wirkzeit, GCD, Schlüssel)],
@@ -365,7 +387,8 @@ def lanes(example: dict, label) -> dict:
                  "hits": [(t, Betrag, Art, Tick, Heilung)], "damage", "count"}],
        "auras": [{"key", "name", "where", "spans", "up"}]}
     kind: "cast" selbst gewirkt, "auto" automatischer Angriff, "proc" kommt von
-    allein. Reihenfolge: eigene Zauber nach Schaden, dann ohne Schaden, dann
+    allein. "damage" ist bei `healing` die Heilung: woran der Lauf gemessen
+    wird. Reihenfolge: eigene Zauber nach Schaden, dann ohne Schaden, dann
     was von allein kommt; danach die Begleiter.
     """
 
@@ -392,12 +415,13 @@ def lanes(example: dict, label) -> dict:
         healed = len(hit) > 6
         r = row(unit, key)
         r["hits"].append((t, amount, art, bool(tick), healed))
-        if not healed:
+        if healed == healing:
             r["damage"] += amount
     order = {"cast": 0, "auto": 1, "proc": 2}
     ordered = sorted(rows.values(), key=lambda r: (r["unit"], order[r["kind"]], r["damage"] <= 0, -r["damage"],
                                                    -r["count"], r["name"]))
-    # Reine Heilung durch fremde Wirkungen ("Richturteil des Lichts") erzählt nichts über die Spielweise.
+    # Was von allein kommt, zählt nur mit dem, woran gemessen wird: Heilung durch
+    # "Richturteil des Lichts" erzählt beim Kämpfer nichts über die Spielweise.
     ordered = [r for r in ordered if r["kind"] != "proc" or r["damage"] > 0]
 
     end = example.get("end") or 0
@@ -423,8 +447,8 @@ def _covered(spans: list) -> float:
     return total
 
 
-def damage_curve(example: dict, step: float = 2.0) -> list[tuple[float, float]]:
-    """Schaden je Sekunde, gemittelt über Fenster von `step` Sekunden."""
+def damage_curve(example: dict, step: float = 2.0, healing: bool = False) -> list[tuple[float, float]]:
+    """Schaden (oder Heilung) je Sekunde, gemittelt über Fenster von `step` Sekunden."""
 
     end = example.get("end") or 0
     if end <= 0:
@@ -432,6 +456,6 @@ def damage_curve(example: dict, step: float = 2.0) -> list[tuple[float, float]]:
     n = max(1, int(end / step + 0.999))
     buckets = [0.0] * n
     for hit in example.get("hits") or []:
-        if len(hit) < 7 and 0 <= hit[0] <= end:
+        if (len(hit) > 6) == healing and 0 <= hit[0] <= end:
             buckets[min(int(hit[0] / step), n - 1)] += hit[1]
     return [((i + 0.5) * step, b / min(step, end - i * step)) for i, b in enumerate(buckets)]

@@ -607,7 +607,9 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    **eines** Kampfes aus einem zusätzlichen Durchgang mit
    `debug_first_iteration`; die Seite nennt ihn Beispiel und schreibt
    seinen Schaden neben das Mittel. Scheitert der zusätzliche Durchgang,
-   fehlt nur der Ablauf. Beides steht nur im Verlauf, nie im Rückweg fürs
+   fehlt nur der Ablauf. Heiler (`ratios` nur Heilung) werden überall an
+   der Heilung gezeigt (`measured_by` in `gui/pages/sim.py`); der Sim zählt
+   Überheilung mit. Beides steht nur im Verlauf, nie im Rückweg fürs
    Addon, und nur Schlüssel (`s14266`, `i12662`, `main`, `off`, `shoot`).
    Deutsche Namen nennt `core/sim/names.py` aus
    `resources/wowsims/names_de.json`, **erzeugt** von

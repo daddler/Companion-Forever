@@ -232,24 +232,38 @@ def metrics_line(metrics) -> str:
     return " · ".join(parts)
 
 
+def heals(run: dict | None) -> bool:
+    """Wird dieser Lauf an der Heilung gemessen (Heiler) statt am Schaden?"""
+
+    ratios = list((run or {}).get("ratios") or []) + [0, 0]
+    return bool(ratios[1]) and not ratios[0]
+
+
+def measured_by(run: dict | None) -> tuple[str, str]:
+    """(Schlüssel der Mittelwerte, deutsches Wort): woran der Lauf gemessen wird."""
+
+    return ("hps", "Heilung") if heals(run) else ("dps", "Schaden")
+
+
 def compare_line(run: dict, other: dict | None) -> str:
     """
-    Schaden gegenüber dem Lauf, von dem eine Wiederholung ausging. Unter
+    Schaden (bei Heilern Heilung) gegenüber dem Lauf, von dem eine Wiederholung ausging. Unter
     zwei Standardfehlern der Differenz: kein messbarer Unterschied - wie
     im Tooltip von WeintCodex, damit Rauschen nicht als Gewinn erscheint.
     """
 
-    a = ((run or {}).get("metrics") or {}).get("dps") or {}
-    b = ((other or {}).get("metrics") or {}).get("dps") or {}
+    key, what = measured_by(run)
+    a = ((run or {}).get("metrics") or {}).get(key) or {}
+    b = ((other or {}).get("metrics") or {}).get(key) or {}
     if "avg" not in a or "avg" not in b:
         return ""
     diff = float(a["avg"]) - float(b["avg"])
     se = (float(a.get("se") or 0) ** 2 + float(b.get("se") or 0) ** 2) ** 0.5
     sign = "+" if diff >= 0 else "−"
-    text = f"Gegenüber dem Ausgangslauf: {sign}{_number(abs(diff))} ± {_number(se)} Schaden pro Sekunde"
+    text = f"Gegenüber dem Ausgangslauf: {sign}{_number(abs(diff))} ± {_number(se)} {what} pro Sekunde"
     if abs(diff) < 2 * se or diff == 0:
         return text + " – kein messbarer Unterschied (unter zwei Standardfehlern)."
-    return text + (" – mehr Schaden." if diff > 0 else " – weniger Schaden.")
+    return text + (f" – mehr {what}." if diff > 0 else f" – weniger {what}.")
 
 
 def _loader(manager) -> SavedDataLoader:
@@ -866,7 +880,7 @@ class SimPage(Page):
         legend.setText(
             f"<span style='color:{tokens.TEXT['primary']}'>●</span> Treffer &nbsp; "
             f"<span style='color:{tokens.STATE['warn']}'>●</span> kritisch &nbsp; "
-            f"<span style='color:{tokens.STATE_TEXT['error']}'>✕</span> verfehlt &nbsp; · kleine Punkte: Schaden über "
+            f"<span style='color:{tokens.STATE_TEXT['error']}'>✕</span> verfehlt &nbsp; · kleine Punkte: Wirkung über "
             "Zeit &nbsp;·&nbsp; Balken: Wirkzeit, blass dahinter die globale Abklingzeit &nbsp;·&nbsp; "
             "Ziehen verschiebt, Strg + Mausrad vergrößert, Drüberfahren nennt die Zahlen."
         )
@@ -992,7 +1006,7 @@ class SimPage(Page):
 
         self.runs.setColumnCount(3)
 
-        self.runs.setHeaderLabels(["Gerechnet", "Vorlage", "Schaden/s"])
+        self.runs.setHeaderLabels(["Gerechnet", "Vorlage", "pro Sekunde"])
 
         self.runs.setRootIsDecorated(False)
 
@@ -1699,9 +1713,13 @@ class SimPage(Page):
             elif run.get("replayOf"):
                 title = "Wiederholung: " + title
 
-            dps = metric_text(run.get("metrics"), "dps", short=True)
+            key, what = measured_by(run)
+
+            dps = metric_text(run.get("metrics"), key, short=True)
 
             item = QTreeWidgetItem([when, title, dps or "–"])
+
+            item.setToolTip(2, f"{what} pro Sekunde")
 
             item.setData(0, Qt.UserRole, run.get("id"))
 
@@ -1711,7 +1729,7 @@ class SimPage(Page):
                 tip.append("Kampf: " + run["fightText"])
 
             if not dps:
-                tip.append("Schaden im Mittel nicht gemessen" +
+                tip.append(f"{what} im Mittel nicht gemessen" +
                            (" (vor 1.5.0 gerechnet)." if run.get("legacy") else "."))
 
             shown = next((p for p in profs if history.is_current(run, p)), None)
@@ -1788,7 +1806,7 @@ class SimPage(Page):
         if measured:
             head.append(measured)
         else:
-            head.append("Schaden im Mittel: nicht gemessen" +
+            head.append(f"{measured_by(run)[1]} im Mittel: nicht gemessen" +
                         (" – vor Companion 1.5.0 gerechnet." if run.get("legacy") else "."))
 
         if run.get("fightText"):
@@ -2165,7 +2183,7 @@ class SimPage(Page):
 
         same = [r for r in self._runs()
                 if not r.get("replayOf") and r.get("template") == run.get("template")
-                and r.get("fightText") == run.get("fightText") and metric_text(r.get("metrics"), "dps")]
+                and r.get("fightText") == run.get("fightText") and metric_text(r.get("metrics"), measured_by(run)[0])]
 
         return sorted(same, key=lambda r: r.get("at") or 0)
 
@@ -2205,11 +2223,11 @@ class SimPage(Page):
             data["state"] = f"Gerechnet {when} · nur hier, nicht im Spiel"
 
         # Heiler werden an der Heilung gemessen, alle anderen am Schaden.
-        key = "hps" if self._heals(run) else "dps"
+        key, what = measured_by(run)
 
         m = (run.get("metrics") or {}).get(key) or {}
 
-        caption = "Heilung pro Sekunde" if key == "hps" else "Schaden pro Sekunde"
+        caption = f"{what} pro Sekunde"
 
         se = m.get("se")
 
@@ -2222,9 +2240,9 @@ class SimPage(Page):
 
         before = [r for r in same if (r.get("at") or 0) < (run.get("at") or 0)]
 
-        if before and key == "dps":
+        if before:
 
-            a, b = run["metrics"]["dps"], before[-1]["metrics"]["dps"]
+            a, b = run["metrics"][key], before[-1]["metrics"][key]
 
             diff = a["avg"] - b["avg"]
 
@@ -2257,24 +2275,18 @@ class SimPage(Page):
                 f"Mittel über {len(levels)} Teile mit bekannter Stufe.",
             )
 
-        if key == "dps" and len(same) > 1:
+        if len(same) > 1 and "avg" in m:
 
-            values = [r["metrics"]["dps"]["avg"] for r in same]
+            values = [r["metrics"][key]["avg"] for r in same]
 
             data["trend"] = values
 
             data["trendCaption"] = f"{len(values)} Läufe"
 
-            data["trendTip"] = (f"Schaden pro Sekunde in den Läufen mit derselben Vorlage und demselben Kampf: "
+            data["trendTip"] = (f"{what} pro Sekunde in den Läufen mit derselben Vorlage und demselben Kampf: "
                                 f"{_number(min(values))} bis {_number(max(values))}.")
 
         self.hero.set_data(data)
-
-    def _heals(self, run: dict) -> bool:
-
-        ratios = list(run.get("ratios") or []) + [0, 0]
-
-        return bool(ratios[1]) and not ratios[0]
 
     def _spell_name(self, key: str) -> str:
 
@@ -2306,9 +2318,9 @@ class SimPage(Page):
 
             return
 
-        field = "hps" if self._heals(run) else "dps"
+        field, what = measured_by(run)
 
-        self.abilities.set_column(0, "Heilung/s" if field == "hps" else "Schaden/s")
+        self.abilities.set_column(0, f"{what}/s")
 
         merged = [(u, sim_casts.merge_named(u.get("rows") or [], self._spell_name)) for u in units]
 
@@ -2350,6 +2362,7 @@ class SimPage(Page):
         self.ability_note.setText(
             f"Mittel aus {_amount(run.get('iterations') or 0)} Kämpfen zu je {data.get('seconds') or 0:.0f} s. "
             "Welche Zauber wann kommen, gibt die Vorlage von wowsims vor."
+            + (" Der Sim zählt jede Heilung voll, auch Überheilung." if field == "hps" else "")
         )
 
         most = max((a["up"] for a in data.get("auras") or []), default=0)
@@ -2386,7 +2399,7 @@ class SimPage(Page):
             "cells": [
                 _number(amount) if amount else "–",
                 f"{_number(casts)}×" if casts else "–",
-                f"{r['avg']:,.0f}".replace(",", ".") if r.get("avg") and field == "dps" else "–",
+                f"{r['avg']:,.0f}".replace(",", ".") if r.get("avg") and (field == "dps" or not r.get("dps")) else "–",
                 f"{_number(r['crit'])} %" if "crit" in r and amount else "–",
                 f"{_number(100 * r['avoided'] / tried)} %" if r.get("avoided") and tried and amount else "–",
             ],
@@ -2414,19 +2427,25 @@ class SimPage(Page):
         if pool:
             pool = dict(pool, title=POOL_LABELS.get(pool.get("name"), pool.get("name") or ""))
 
+        key, what = measured_by(run)
+
+        healing = key == "hps"
+
+        self.timeline.measured = what
+
         self.timeline.set_data(
-            sim_casts.lanes(example, self._spell_name), sim_casts.damage_curve(example), pool,
+            sim_casts.lanes(example, self._spell_name, healing), sim_casts.damage_curve(example, healing=healing), pool,
             self._spell_name, sim_names.icon, end=example.get("end") or 0,
             unit_names=[sim_names.unit(n) if n else "" for n in example.get("units") or [""]],
         )
 
         self.timeline.show_span(float(self.span_switch.value()), None)
 
-        average = ((run.get("metrics") or {}).get("dps") or {}).get("avg")
+        average = ((run.get("metrics") or {}).get(key) or {}).get("avg")
 
         self.timeline_note.setText(
-            f"Ein einzelner Kampf über {example.get('end') or 0:.0f} s mit {_number(example.get('dps') or 0)} "
-            "Schaden pro Sekunde" + (f" – im Mittel sind es {_number(average)}" if average else "")
+            f"Ein einzelner Kampf über {example.get('end') or 0:.0f} s mit {_number(sim_casts.rate(example, healing))} "
+            f"{what} pro Sekunde" + (f" – im Mittel sind es {_number(average)}" if average else "")
             + ". Jeder Kampf fällt etwas anders aus; die Mittelwerte stehen unter „Fähigkeiten“."
         )
 

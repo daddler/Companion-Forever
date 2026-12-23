@@ -101,6 +101,41 @@ def test_timeline_reads_one_fight():
     assert casts.timeline_of(_result("")) == {}, "ohne Protokoll kein erfundener Kampf"
 
 
+HEAL_LOG = """[0.00] [ (#1)] Casting {SpellID: 10928} (Cost = 283.650, Cast Time = 0s, GCD = 1.5s, Effective Time = 1.5s) APL: priority 4
+[0.00] [Target Dummy 1 (#2)] Aura gained: {SpellID: 10928}
+[1.00] [Target Dummy 2 (#3)] Aura gained: {SpellID: 10928}
+[3.00] [ (#1)] [Target Dummy 1 (#2)] {SpellID: 10928} tick Hit for 170.000 healing. (Threat: 85.000)
+[4.00] [Target Dummy 1 (#2)] Aura faded: {SpellID: 10928}
+[5.00] [ (#1)] [Target Dummy 2 (#3)] {SpellID: 10928} tick Crit for 330.000 healing. (Threat: 85.000)
+[7.00] [Target Dummy 2 (#3)] Aura faded: {SpellID: 10928}
+"""
+
+
+def _heal_result():
+
+    result = _result(HEAL_LOG)
+    me = result.raid_metrics.parties[0].players[0]
+    del me.actions[:]
+    a = me.actions.add()
+    a.id.spell_id = 10928
+    t = a.targets.add()
+    t.unit_index, t.casts, t.ticks, t.crit_ticks, t.healing = 1, 10, 30, 10, 20000
+    return result
+
+
+def test_healers_are_measured_by_their_healing():
+
+    row = casts.summary_of(_heal_result())["units"][0]["rows"][0]
+    assert row["hps"] == 20 and row["avg"] == 500 and row["crit"] == 25.0 and "dps" not in row
+
+    data = casts.timeline_of(_heal_result())
+    assert casts.rate(data) == 0 and casts.rate(data, healing=True) == 50
+    assert casts.lanes(data, str)["rows"][0]["damage"] == 0
+    assert casts.lanes(data, str, healing=True)["rows"][0]["damage"] == 500
+    assert casts.damage_curve(data, step=5, healing=True) == [(2.5, 34.0), (7.5, 66.0)]
+    assert data["auras"] == [["s10928", "ziel", [[0.0, 7.0]]]], "läuft auf dem zweiten Ziel weiter"
+
+
 def test_lanes_and_curve():
 
     data = casts.timeline_of(_result())
@@ -339,6 +374,28 @@ def test_hero_says_not_measurable_below_two_standard_errors(page):
     # Anderer Kampf: kein Vergleich.
     _show(page, [_run(3000, 160.0), _run(2000, 150.0, fightText="1 min")])
     assert page.hero.change.isHidden()
+
+
+def test_page_shows_healing_for_healers(page):
+
+    from gui.pages import sim
+
+    result = _heal_result()
+
+    def run(at, hps):
+        return _run(at, 0.0, ratios=[0.0, 1.0], metrics={"dps": {"avg": 0.0, "se": 0.0}, "hps": {"avg": hps, "se": 0.5}},
+                    abilities=casts.summary_of(result), casts=casts.timeline_of(result))
+
+    new, old = run(3000, 380.0), run(2000, 360.0)
+    _show(page, [new, old])
+
+    assert page.hero.main.caption.text() == "Heilung pro Sekunde" and page.hero.main.value.text() == "380,0"
+    assert page.hero.change.value.text() == "+20,0"
+    assert page.runs.topLevelItem(0).text(2) == "380,0", "nicht 0 Schaden"
+    assert page.abilities.rows()[0]["cells"][0] == "20,0" and page.abilities.rows()[0]["cells"][2] == "500"
+    assert "50,0 Heilung pro Sekunde – im Mittel sind es 380,0" in page.timeline_note.text()
+    assert page.timeline.measured == "Heilung"
+    assert "mehr Heilung" in sim.compare_line(new, old)
 
 
 def test_page_fits_the_smallest_window(page):

@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.8.1
+
+**Behoben: Die neue Sim-Seite zeigt bei Heilern die Heilung.** Bei
+Heilig-Priester, Disziplin-Priester und Heilig-Paladin standen im Ablauf und
+im Verlauf 0 Schaden, und der Vergleich zum Lauf davor fehlte. Gerechnet war
+richtig. Der mittlere Treffer je Zauber erscheint nach dem nächsten Sim.
+
+**Behoben: Wirkungen auf mehreren Zielen.** Lief ein Zauber auf mehreren
+Zielen zugleich, zeigte der Ablauf ihn zu kurz an.
+
 ## 1.8.0
 
 **Die Seite *Sim* ist neu aufgebaut.** Oben steht dein Charakter mit
