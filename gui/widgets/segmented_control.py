@@ -164,6 +164,7 @@ class SegmentedControl(QWidget):
 
             sheet = f"""
             QPushButton{{
+                min-height:0px;
                 padding:0px 14px;
                 background:{tokens.SURFACE["raised"]};
                 border:1px solid {tokens.tint(accent, 0.40)};
@@ -177,6 +178,7 @@ class SegmentedControl(QWidget):
 
             sheet = f"""
             QPushButton{{
+                min-height:0px;
                 padding:0px 14px;
                 background:transparent;
                 border:1px solid transparent;

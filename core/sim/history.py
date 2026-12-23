@@ -176,7 +176,8 @@ def stats_of(result) -> dict:
 
 
 def entry(rec: dict, req, built, db, metrics: dict | None, replay_of: str = "",
-          stats: dict | None = None, label: str = "") -> dict:
+          stats: dict | None = None, label: str = "", abilities: dict | None = None,
+          casts: dict | None = None) -> dict:
     """Ein Eintrag des Verlaufs: das Ergebnis und alles, womit gerechnet wurde."""
 
     from core.sim import catalog
@@ -199,6 +200,11 @@ def entry(rec: dict, req, built, db, metrics: dict | None, replay_of: str = "",
         out["label"] = label
     if stats:
         out["stats"] = stats
+    # 1.8.0: Fähigkeiten im Mittel und ein Beispielkampf (core/sim/casts.py).
+    if abilities:
+        out["abilities"] = abilities
+    if casts:
+        out["casts"] = casts
     return out
 
 
@@ -231,7 +237,7 @@ def add(key: str, item: dict, path: Path | None = None, limit: int = LIMIT) -> l
     data[key] = runs[:limit]
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     os.replace(temporary, path)
     return data[key]
 

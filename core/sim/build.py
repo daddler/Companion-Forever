@@ -198,6 +198,16 @@ def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, se
                 out.warnings.append(f"{slot}: Zufallswerte {suffix} kennt wowsims nicht - ohne sie gerechnet.")
     player.equipment.items.extend(items)
 
+    # Manche Vorlagen legen im Kampf eine andere Waffe an. Die hat der
+    # Charakter womöglich gar nicht - und wowsims bricht ab ("No item with
+    # id"), weil sie nicht in der mitgeschickten Datenbank steht.
+    if player.enable_item_swap and any(i.id for i in player.item_swap.items):
+        names = [db.items[i.id].get("name") or str(i.id) for i in player.item_swap.items if i.id in db.items]
+        player.enable_item_swap = False
+        player.ClearField("item_swap")
+        out.warnings.append("Die Vorlage wechselt im Kampf die Waffe"
+                            + (f" ({', '.join(names)})" if names else "") + " - ohne den Wechsel gerechnet.")
+
     sdb = player.database
     for item_id in dict.fromkeys(used_items + [i for i in BUFF_ITEMS if i in db.items]):
         json_format.ParseDict(db.items[item_id], sdb.items.add(), ignore_unknown_fields=True)

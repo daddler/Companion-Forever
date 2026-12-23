@@ -2,6 +2,45 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.8.0
+
+**Die Seite *Sim* ist neu aufgebaut.** Oben steht dein Charakter mit
+Klasse, Talenten, Schaden pro Sekunde und dem Unterschied zum Lauf davor.
+Ist der kleiner als die Messungenauigkeit, steht dort „nicht messbar“.
+Vorlage, Kampf und Durchläufe liegen in einer Zeile, alles Seltenere hinter
+„Einstellungen“.
+
+**Charakter mit Ausrüstung.** Jeder Platz zeigt Symbol, Name in der Farbe
+der Qualität, Stufe, Verzauberung und den Wert für deinen Schaden, mit einem
+Balken zum Vergleichen. Daneben stehen deine Werte mit und ohne Buffs, die
+Setboni und fehlende Verzauberungen. Die Symbole lädt die Companion einzeln
+von Blizzards Bilderserver und merkt sie sich; dabei geht nur der Name des
+Symbols hinaus. Wer das nicht möchte, schaltet es unter „Einstellungen“ ab.
+
+**Dein Charakter als Bild, mit Transmogrifikation.** Mit WeintCodex ab
+1.1.33.0 genügt im Spiel `/wc foto` und danach ein Neuladen. Das Spiel macht
+zwei Bildschirmfotos, die Companion schneidet deinen Charakter daraus frei.
+Das Bild bleibt auf deinem Rechner.
+
+**Fähigkeiten.** Welche Zauber der Sim genutzt hat: Schaden pro Sekunde,
+Anteil, Anzahl je Kampf, mittlerer Treffer, kritisch und verfehlt, auch für
+den Begleiter. Dazu, wie lange Buffs und Wirkungen aktiv waren.
+
+**Ablauf.** Ein Beispielkampf als Zeitstrahl: Reihenfolge der Zauber, jeder
+Zauber in eigener Zeile mit Treffern, dazu Buffs, Wirkungen am Ziel, Schaden
+und Mana, Wut oder Energie. Ziehen verschiebt, Strg + Mausrad vergrößert,
+Drüberfahren nennt die Zahlen. Ein einzelner Kampf ist ein Beispiel, die
+Mittelwerte stehen unter „Fähigkeiten“.
+
+**Ältere Läufe** haben weder Fähigkeiten noch Ablauf gespeichert. Einmal neu
+rechnen genügt.
+
+**Behoben:** Vorlagen, die im Kampf die Waffe wechseln, brachen mit einer
+Fehlermeldung ab. Sie rechnen jetzt ohne den Wechsel, und das steht dabei.
+
+**Behoben:** Der Druide im Kampf heißt „Wilder Kampf (Katze)“ und „Wilder
+Kampf (Bär)“. Die Reiter einer Seite waren unten abgeschnitten.
+
 ## 1.7.0
 
 **Sim: die Companion sagt von selbst, wenn ein neuer fällig ist.** Bisher

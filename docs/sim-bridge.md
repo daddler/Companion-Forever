@@ -32,6 +32,8 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | – | Sim-Profile je Charakter (benannt, Standard wählbar), `tfp` in der Anfrage, `profiles` im Rückweg; Codex wählt nach den gelernten Talenten | Addon `modules/simresults.lua` (1.1.24.0), Companion `core/sim/profiles.py`, `gui/pages/sim.py` (1.6.0) | umgesetzt |
 | – | Hinweisfenster „Neuer Sim empfohlen“ mit „Bereitlegen & neu laden“, `asked` in der Anfrage; Companion meldet den Knopfdruck von selbst und rechnet auf Wunsch sofort; `hunter` im Rückweg | Addon `modules/simprompt.lua` (1.1.24.0), Companion `core/sim/watch.py`, `gui/main_window.py` (1.6.0) | umgesetzt |
 | – | `due`: ein Sim ist fällig, mit Zeitpunkt und Gründen (Tragezeit der Teile); Companion meldet es ohne Knopf, Aufgabe auf der Übersicht, Zahl am Eintrag „Sim“, geänderte Plätze auf der Seite, auf Wunsch sofort rechnen | Addon `modules/simprompt.lua`, `modules/simresults.lua` (1.1.29.0), Companion `core/sim/change.py`, `core/sim/watch.py` (1.7.0) | umgesetzt |
+| – | `photo`: Bild des Charakters samt Transmogrifikation aus zwei Bildschirmfotos | Addon `modules/charphoto.lua` (1.1.33.0), Companion `core/sim/portrait.py` (1.8.0) | umgesetzt – im Spiel nicht gemessen |
+| – | Fähigkeiten im Mittel und ein Beispielkampf als Zeitstrahl | Companion `core/sim/casts.py`, `gui/widgets/cast_timeline.py` (1.8.0) | umgesetzt – nur Companion |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
 Die Anfrage ist bewusst **keine** Nachricht der Warteschlange
@@ -229,6 +231,29 @@ Geschrieben wird die Anfrage 8 s nach dem Betreten der Welt, danach
 entprellt (2 s) bei `PLAYER_EQUIPMENT_CHANGED`, `PLAYER_LEVEL_UP`,
 `TRAIT_CONFIG_UPDATED`, `ACTIVE_COMBAT_CONFIG_CHANGED` und
 `PLAYER_TALENT_UPDATE`, beim Jäger auch `UNIT_PET`, und sofort beim Einschalten.
+
+### Foto
+
+`sim[Name-Realm].photo`, seit Addon 1.1.33.0, geschrieben nur auf
+Knopfdruck (`/wc foto`, Einstellungen „Foto für die Companion“). Kein Teil
+der Anfrage: nicht im `fingerprint`, macht nichts „veraltet“, und ein
+Eintrag nur mit `photo` ist keine Anfrage.
+
+| Feld | Inhalt |
+|---|---|
+| `v` | 1 |
+| `first`, `second` | Unix-Zeit der beiden Bildschirmfotos (vor Schwarz, dann vor Weiß), mehr als eine Sekunde auseinander |
+| `l`, `t`, `r`, `b` | Lage der Fläche auf dem Bild, Anteile 0–1 von **oben links** |
+
+Lua kann keine Dateien schreiben, das Spiel aber Bildschirmfotos. Die
+Companion sucht die beiden in `Screenshots/` nach der Zeit (Änderungszeit,
+notfalls der Zeit im Dateinamen), liest sie nur und legt das freigestellte
+Bild unter `portraits/` in ihrem Datenordner ab. Durchsichtigkeit =
+255 − (Weiß − Schwarz); damit stimmen auch Haare und halbdurchsichtige
+Teile. Passen die Bilder nicht zusammen (bewegt, kein Weiß, zu dunkel) oder
+fehlen sie, bleibt das alte Bild stehen und die Seite nennt den Grund.
+Ein 3D-Modell zeigt die Companion nicht: Modelle und Texturen gehören
+Blizzard.
 
 ## Die Frage auf Stufe 60
 
@@ -546,10 +571,14 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    Durchläufen von heute neu rechnen; so ein Lauf (`replayOf`) steht nur im
    Verlauf, `sim_results.json` und die Datei fürs Addon bleiben beim
    Ergebnis der angelegten Ausrüstung.
-8. **Charakteransicht** (seit 1.5.0, `gui/widgets/paperdoll.py`): die
-   Plätze wie im Charakterfenster um eine Karte mit Klassenwappen.
-   Kein Modell und keine Symbole aus dem Spiel (Material von Blizzard).
-   Die Werte in der Mitte rechnet wowsims (`/computeStats`, gemerkt als
+8. **Charakteransicht** (seit 1.5.0, neu in 1.8.0,
+   `gui/widgets/paperdoll.py`): die Plätze wie im Charakterfenster um das
+   Foto (Abschnitt *Foto*), ohne Foto um das Klassenwappen. Symbole
+   liefert die Companion nicht aus: `resources/wowsims/names_de.json`
+   nennt nur ihre Namen, das Bild kommt beim ersten Bedarf von Blizzards
+   Bilderserver (`core/sim/icons.py`, abschaltbar) und wird gemerkt; ohne
+   Bild steht der Anfangsbuchstabe.
+   Die Werte rechnet wowsims (`/computeStats`, gemerkt als
    `stats` im Verlauf): „ohne Buffs“ = nach Ausrüstung und Talenten,
    „im Kampf“ = mit Buffs und Verbrauchsgütern des gewählten Kampfs;
    Prozente gibt wowsims nur im Kampf. Je Platz steht der Wert nach den
@@ -572,6 +601,20 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    „Eigene Talente“ (`label`, `replayOf`) nur im Verlauf, nie im Spiel,
    mit dem Unterschied zum Ausgangslauf: unter zwei Standardfehlern der
    Differenz „kein messbarer Unterschied“.
+10. **Fähigkeiten und Ablauf** (seit 1.8.0, `core/sim/casts.py`): zwei
+   Quellen, nie vermischt. `abilities` im Verlauf sind die Mittelwerte
+   aller Durchläufe aus dem normalen Lauf. `casts` ist das Protokoll
+   **eines** Kampfes aus einem zusätzlichen Durchgang mit
+   `debug_first_iteration`; die Seite nennt ihn Beispiel und schreibt
+   seinen Schaden neben das Mittel. Scheitert der zusätzliche Durchgang,
+   fehlt nur der Ablauf. Beides steht nur im Verlauf, nie im Rückweg fürs
+   Addon, und nur Schlüssel (`s14266`, `i12662`, `main`, `off`, `shoot`).
+   Deutsche Namen nennt `core/sim/names.py` aus
+   `resources/wowsims/names_de.json`, **erzeugt** von
+   `scripts/import_client_names.py` aus den Tabellen des Clients; ohne
+   Übersetzung im Client steht der englische Name, ohne Namen die Nummer.
+   Vorlagen mit Waffenwechsel rechnen ohne ihn, mit Hinweis: die zweite
+   Waffe steht nicht in der Anfrage, und wowsims bricht sonst ab.
 
 ## Grenzen, die auch Phase 2–4 nicht aufheben
 

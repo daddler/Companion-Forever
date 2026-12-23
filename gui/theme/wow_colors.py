@@ -65,6 +65,15 @@ QUALITY_COLORS: dict[int, str] = {
 
 
 #
+# Dieselben Farben als Schrift auf dunklem Grund (1.8.0): das Blau und
+# das Lila des Spiels sind dort für lange Namen zu dunkel. Nur für Text;
+# Rahmen und Kanten behalten die Farbe des Spiels.
+#
+
+QUALITY_TEXT: dict[int, str] = {**QUALITY_COLORS, 3: "#4C9BF0", 4: "#C07BF5"}
+
+
+#
 # --------------------------------------------------
 # Deutsche Bezeichnungen
 # --------------------------------------------------

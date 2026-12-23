@@ -1,0 +1,325 @@
+"""
+Fähigkeiten, Ablauf, Namen, Symbole und Foto der Sim-Seite (1.8.0).
+
+Die Zeilen des Protokolls sind im Wortlaut von wowsims/forever v1.0.74.
+"""
+
+import os
+import time
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from core.sim import casts, icons, names, portrait  # noqa: E402
+from core.sim.pb import api_pb2  # noqa: E402
+
+
+LOG = """[0.00] [Target 1] Aura gained: {SpellID: 14325, Tag: -1}
+[0.00] [ (#1)] Aura gained: {SpellID: 11767, Tag: -1}
+[-1.50] [ (#1)] Casting {SpellID: 14325} (Cost = 15.0, Cast Time = 0s, GCD = 1.5s, Effective Time = 1.5s)
+[1.00] [ (#1)] Casting {SpellID: 20904} (Cost = 310.0, Cast Time = 1.5s, GCD = 1.5s, Effective Time = 1.5s)
+[1.00] [ (#1)] Spent 310.000 mana from {SpellID: 20904} (3000.0 --> 2690.0) of 4000.0 total.
+[2.90] [ (#1)] [Target 1] {SpellID: 20904} Crit for 1200.000 damage. (Threat: 1200.000)
+[3.00] [ (#1)] Aura gained: {SpellID: 3045}
+[4.00] [ (#1)] [Target 1] {OtherID: 4} Hit for 300.000 damage. (Threat: 300.000)
+[5.00] [ (#1)] [Target 1] {SpellID: 20904} Miss (Threat: 0.000)
+[6.00] [ (#1)] [ (#1)] {ItemID: 12662} Hit for 900.000 damage. (Threat: 0.000)
+[7.00] [ (#1) - Bat] [Target 1] {OtherID: 3} Hit for 50.000 damage. (Threat: 50.000)
+[8.00] [ (#1)] Aura faded: {SpellID: 3045}
+[9.00] [Andere (#2)] [Target 1] {SpellID: 20904} Hit for 5000.000 damage. (Threat: 0.000)
+"""
+
+
+def _result(log=LOG):
+    result = api_pb2.RaidSimResult()
+    result.iterations_done = 10
+    result.avg_iteration_duration = 100
+    result.first_iteration_duration = 10
+    result.logs = log
+    me = result.raid_metrics.parties.add().players.add()
+    me.unit_index = 0
+
+    def action(spell=0, item=0, other=0, unit=1, **values):
+        a = me.actions.add()
+        # Die Nummer ist ein "oneof": nur eine setzen.
+        name, number = ("spell_id", spell) if spell else ("item_id", item) if item else ("other_id", other)
+        setattr(a.id, name, number)
+        t = a.targets.add()
+        t.unit_index = unit
+        for k, v in values.items():
+            setattr(t, k, v)
+
+    action(spell=20904, casts=100, hits=60, crits=20, misses=20, damage=100000)
+    action(other=4, casts=400, hits=400, damage=50000)
+    action(item=12662, unit=0, casts=10, hits=10, damage=9000)          # Dämonische Rune: Schaden an sich selbst
+    action(spell=14325, casts=10)
+    aura = me.auras.add()
+    aura.id.spell_id, aura.uptime_seconds_avg, aura.procs_avg = 3045, 15, 1
+    always = me.auras.add()
+    always.id.spell_id, always.uptime_seconds_avg = 13165, 100
+    return result
+
+
+def test_summary_is_per_fight_and_leaves_unknown_out():
+
+    data = casts.summary_of(_result())
+    rows = {r["k"]: r for r in data["units"][0]["rows"]}
+
+    aimed = rows["s20904"]
+    assert aimed["casts"] == 10 and aimed["dps"] == 100 and aimed["avg"] == 1250
+    assert aimed["crit"] == 25.0 and aimed["avoided"] == 2
+    assert "dps" not in rows["i12662"], "Schaden an sich selbst ist kein Schaden am Ziel"
+    assert "crit" not in rows["s14325"], "ohne Treffer kein Krit von 0 %"
+    assert data["units"][0]["dps"] == 150
+    assert [a["k"] for a in data["auras"]] == ["s3045"], "immer aktive Buffs sind kein Verlauf"
+    assert casts.summary_of(api_pb2.RaidSimResult()) == {}
+
+
+def test_rows_with_the_same_name_become_one():
+
+    rows = [{"k": "s1", "casts": 5}, {"k": "s2", "dps": 40.0, "ticks": 20, "avg": 100, "crit": 0.0}]
+    merged = casts.merge_named(rows, lambda key: "Weihe")
+
+    assert len(merged) == 1
+    assert merged[0]["casts"] == 5 and merged[0]["dps"] == 40 and merged[0]["avg"] == 100
+
+
+def test_timeline_reads_one_fight():
+
+    data = casts.timeline_of(_result())
+
+    assert data["units"] == ["", "Bat"] and data["end"] == 10
+    assert data["casts"] == [[-1.5, 0.0, 1.5, 0, "s14325"], [1.0, 1.5, 1.5, 0, "s20904"]]
+    assert [h[:5] for h in data["hits"]] == [
+        [2.9, 1200, casts.CRIT, 0, "s20904"], [4.0, 300, casts.HIT, 0, "shoot"],
+        [5.0, 0, casts.AVOID, 0, "s20904"], [7.0, 50, casts.HIT, 1, "main"],
+    ], "nur dieser Spieler, ohne Schaden an sich selbst"
+    assert data["auras"] == [["s3045", "du", [[3.0, 8.0]]]], "Buffs von außen (Tag -1) fehlen"
+    assert data["pool"]["name"] == "mana" and data["pool"]["max"] == 4000
+
+    assert casts.timeline_of(_result("")) == {}, "ohne Protokoll kein erfundener Kampf"
+
+
+def test_lanes_and_curve():
+
+    data = casts.timeline_of(_result())
+    lanes = casts.lanes(data, lambda key: key)
+
+    assert [r["key"] for r in lanes["rows"]] == ["s20904", "s14325", "shoot", "main"]
+    assert lanes["rows"][0]["damage"] == 1200 and lanes["rows"][0]["count"] == 1
+    assert [s[3] for s in lanes["sequence"]] == ["s14325", "s20904"]
+    assert lanes["auras"][0]["up"] == 50.0
+    curve = casts.damage_curve(data, step=5)
+    assert curve == [(2.5, 300.0), (7.5, 10.0)]
+
+
+# --------------------------------------------------
+# Namen und Symbole
+# --------------------------------------------------
+
+def test_names_are_german_and_never_invented():
+
+    assert names.label("shoot") and names.label("s20904") == "Gezielter Schuss"
+    assert names.label("s999999999") == "Zauber 999999999"
+    assert names.label("i999999999") == "Gegenstand 999999999"
+    assert names.label("i5", {5: "Aus dem Bestand"}) == "Aus dem Bestand"
+    assert names.set_labels(["Beaststalker Armor (2pc)", "Beaststalker Armor (3pc)", "Beaststalker Armor (5pc)",
+                             "Unbekanntes Set (2pc)"]) == [
+        names.set_label("Beaststalker Armor (2pc)").replace("(2 Teile)", "(2, 3 und 5 Teile)"),
+        "Unbekanntes Set (2 Teile)"]
+
+
+def test_icons_are_fetched_once_and_only_by_name(tmp_path):
+
+    import httpx
+
+    asked = []
+
+    def answer(request):
+        asked.append(str(request.url))
+        if "weg" in str(request.url):
+            return httpx.Response(404)
+        return httpx.Response(200, content=b"\xff\xd8\xff" + b"x" * 200)
+
+    client = httpx.Client(transport=httpx.MockTransport(answer))
+
+    assert icons.fetch("../geheim", client, tmp_path) is None and asked == []
+    assert icons.fetch("inv_helmet_05", client, tmp_path) == tmp_path / "inv_helmet_05.jpg"
+    assert icons.cached("inv_helmet_05", tmp_path) and asked == [icons.URL.format(name="inv_helmet_05")]
+    assert icons.fetch("weg", client, tmp_path) is None and icons.missing("weg", tmp_path)
+
+
+# --------------------------------------------------
+# Foto
+# --------------------------------------------------
+
+def _shots(folder, first, second, shift=0, white=255):
+    from PIL import Image, ImageDraw
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for shade, at, move in ((0, first, 0), (white, second, shift)):
+        image = Image.new("RGB", (800, 600), (40, 60, 90))                 # das Spiel drumherum
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((200, 60, 599, 539), fill=(shade,) * 3)             # die Bühne
+        draw.rectangle((340 + move, 120, 459 + move, 519), fill=(180, 90, 30))
+        # halb durchsichtig: 50 % Rot über dem Hintergrund
+        mixed = (100 + shade // 2, shade // 2, shade // 2)
+        draw.rectangle((460 + move, 200, 499 + move, 399), fill=mixed)
+        image.save(folder / time.strftime("WoWScrnShot_%m%d%y_%H%M%S.png", time.localtime(at)))
+
+
+PHOTO = {"v": 1, "l": 0.25, "t": 0.1, "r": 0.75, "b": 0.9}
+
+
+def test_the_photo_is_cut_out_of_two_screenshots(tmp_path):
+
+    from PIL import Image
+
+    now = int(time.time()) - 100
+    _shots(tmp_path / "Screenshots", now, now + 2)
+    photo = portrait.parse(dict(PHOTO, first=now + 1, second=now + 3))
+
+    assert portrait.update("Testa-Realm", photo, tmp_path, tmp_path) == ""
+    with Image.open(portrait.stored("Testa-Realm", tmp_path)) as image:
+        assert image.mode == "RGBA" and abs(image.height - 412) <= 2 and abs(image.width - 172) <= 2
+        assert image.getpixel((60, 200)) == (180, 90, 30, 255)
+        r, g, b, a = image.getpixel((146, 180))
+        assert abs(a - 128) <= 3 and abs(r - 200) <= 4 and g <= 3 and b <= 3
+        assert image.getpixel((2, 2))[3] == 0
+    # Die Bildschirmfotos des Spielers bleiben unangetastet.
+    assert len(list((tmp_path / "Screenshots").iterdir())) == 2
+
+
+def test_an_unusable_photo_keeps_the_old_one(tmp_path):
+
+    now = int(time.time()) - 100
+    _shots(tmp_path / "Screenshots", now, now + 2)
+    portrait.update("A", portrait.parse(dict(PHOTO, first=now, second=now + 2)), tmp_path, tmp_path)
+    before = portrait.stored("A", tmp_path).read_bytes()
+
+    # keine Dateien zur Zeit
+    assert "/wc foto" in portrait.update("A", portrait.parse(dict(PHOTO, first=now + 50, second=now + 52)), tmp_path, tmp_path)
+    # bewegt / kein Weiß
+    _shots(tmp_path / "Screenshots", now + 20, now + 22, shift=60)
+    assert portrait.update("A", portrait.parse(dict(PHOTO, first=now + 20, second=now + 22)), tmp_path, tmp_path)
+    _shots(tmp_path / "Screenshots", now + 30, now + 32, white=90)
+    assert portrait.update("A", portrait.parse(dict(PHOTO, first=now + 30, second=now + 32)), tmp_path, tmp_path)
+
+    assert portrait.stored("A", tmp_path).read_bytes() == before
+
+
+@pytest.mark.parametrize("change", [{"first": None}, {"l": 1.4}, {"r": 0.26}, {"second": 1}, {"t": True}])
+def test_a_broken_entry_is_no_photo(change):
+
+    assert portrait.parse({**PHOTO, "first": 1000, "second": 1002, **change}) is None
+    assert portrait.parse(None) is None
+
+
+def test_the_request_carries_the_photo_without_a_request():
+
+    from core.sim import requests
+
+    parsed = requests.parse_requests({"sim": {"A-B": {"level": 60, "photo": dict(PHOTO, first=1000, second=1002)}}})
+
+    assert parsed.characters[0].photo["first"] == 1000 and not parsed.characters[0].has_request
+
+
+# --------------------------------------------------
+# Seite
+# --------------------------------------------------
+
+@pytest.fixture
+def page(monkeypatch):
+
+    import types
+
+    pytest.importorskip("PySide6")
+
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+
+    from gui.theme.theme_manager import init_theme
+
+    try:
+        init_theme(types.SimpleNamespace(data={}, save=lambda: None))
+    except Exception:
+        pass
+
+    from gui.pages.sim import SimPage
+
+    config = types.SimpleNamespace(data={icons.CONFIG_KEY: False}, save=lambda: None)      # Tests laden nichts
+    made = SimPage(types.SimpleNamespace(state=types.SimpleNamespace(wow_path="/wow", addon_path=None), config=config))
+    made._app = app
+    return made
+
+
+def _run(at, dps, se=2.0, **extra):
+
+    return dict({"id": f"{at}-x", "at": at, "template": "T", "title": "Vorlage", "class": "HUNTER", "ref": "Agility",
+                 "iterations": 1000, "ep": {"Agility": 1.0}, "se": {}, "ratios": [1.0], "fightText": "3 min",
+                 "metrics": {"dps": {"avg": dps, "se": se}}, "gearRows": [], "fingerprint": "x"}, **extra)
+
+
+def _show(page, runs, **request):
+
+    from core.sim import service
+    from core.sim.requests import SimRequest
+
+    req = SimRequest(key="Testa-Realm", enabled=True, level=60, class_token="HUNTER", **request)
+    page._on_loaded(service.SimOverview([req], {"Testa-Realm": runs[0]}, runs={"Testa-Realm": runs}))
+
+
+def test_page_shows_abilities_and_the_example_fight(page):
+
+    from gui.pages import sim
+
+    result = _result()
+    run = _run(2000, 150.0, abilities=casts.summary_of(result), casts=casts.timeline_of(result))
+    _show(page, [run])
+
+    assert not page.ability_card.isHidden() and page.ability_empty.isHidden()
+    rows = [r for r in page.abilities.rows() if "name" in r]
+    assert rows[0]["name"] == "Gezielter Schuss" and rows[0]["cells"] == ["100,0", "10,0×", "1.250", "25,0 %", "20,0 %"]
+    assert rows[0]["shareText"] == "66,7 %"
+    assert not page.timeline_card.isHidden()
+    kinds = [b[0] for b in page.timeline.bands()]
+    assert kinds[:2] == ["curve", "sequence"] and "aura" in kinds and kinds[-1] == "pool"
+
+    page.resize(1300, 900)
+    for view in range(page.views.count()):
+        page.view_switch.setValue(view)
+        page.grab()                       # jede Ansicht zeichnet ohne Ausnahme
+    assert page.views.currentIndex() == sim.HISTORY
+
+
+def test_hero_says_not_measurable_below_two_standard_errors(page):
+
+    _show(page, [_run(3000, 151.0), _run(2000, 150.0)])
+    assert page.hero.change.value.text() == "+1,0" and page.hero.change.note.text() == "nicht messbar"
+
+    _show(page, [_run(3000, 160.0), _run(2000, 150.0)])
+    assert page.hero.change.value.text() == "+10,0" and page.hero.change.note.text() == ""
+
+    # Anderer Kampf: kein Vergleich.
+    _show(page, [_run(3000, 160.0), _run(2000, 150.0, fightText="1 min")])
+    assert page.hero.change.isHidden()
+
+
+def test_page_fits_the_smallest_window(page):
+
+    from gui.theme import tokens
+
+    result = _result()
+    _show(page, [_run(2000, 150.0, abilities=casts.summary_of(result), casts=casts.timeline_of(result))])
+    room = tokens.WINDOW_MIN[0] - tokens.NAV_WIDTH_EXPANDED - 2 * 32
+    page.resize(tokens.WINDOW_MIN[0] - tokens.NAV_WIDTH_EXPANDED, 640)
+    page.show()
+    for view in (0, 1, 3, 4, 5, 6):          # Talente (2) brauchen mehr und rollen waagerecht
+        page.view_switch.setValue(view)
+        for _ in range(4):
+            page._app.processEvents()
+        content = page.views.parentWidget()
+        assert content.minimumSizeHint().width() <= room, view
+    page.hide()

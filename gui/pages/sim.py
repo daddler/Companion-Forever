@@ -19,9 +19,11 @@ schreibt diese Seite nie.
 
 from __future__ import annotations
 
+import os
 import time
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -54,9 +56,20 @@ from gui.pages.professions import muted_label, style_tree
 from gui.widgets.card import Card
 from gui.widgets.empty_state import EmptyState
 from gui.widgets.eyebrow import eyebrow_label
+from core.sim import casts as sim_casts
+from core.sim import icons as sim_icons
+from core.sim import names as sim_names
+from gui.theme import tokens
+from gui.widgets.ability_table import AbilityTable
+from gui.widgets.bar_delegate import BAR_ROLE, BarDelegate, fit_tree
+from gui.widgets.cast_timeline import CastTimeline
+from gui.widgets.fitted_stack import FittedStack, SideBySide
+from gui.widgets.icon_store import icon_store
 from gui.widgets.paperdoll import PaperDoll
+from gui.widgets.sim_hero import SimHero
 from gui.widgets.talenttree import TalentEditor
 from gui.widgets.segmented_control import SegmentedControl
+from gui.theme.fonts import font
 from gui.theme.restyle import restyle
 
 
@@ -136,6 +149,23 @@ METRIC_LABELS = {
     "tmi": "Tankgefahr (TMI)",
     "p_death": "Todeswahrscheinlichkeit",
 }
+
+
+# Plätze, für die es Verzauberungen gibt, die fast jeder nutzen kann. Kopf,
+# Schultern und Beine brauchen Ruf oder seltene Funde: dort fehlt nichts.
+ENCHANT_SLOTS = {"BackSlot", "ChestSlot", "WristSlot", "HandsSlot", "FeetSlot", "MainHandSlot"}
+
+STAT_GROUPS = (
+    ("Grundwerte", ("Strength", "Agility", "Stamina", "Intellect", "Spirit", "Health", "Mana", "Armor")),
+    ("Angriff und Zauber", tuple(n for n in history.STAT_ROWS if n not in (
+        "Strength", "Agility", "Stamina", "Intellect", "Spirit", "Health", "Mana", "Armor"))),
+)
+
+POOL_LABELS = {"mana": "Mana", "energy": "Energie", "rage": "Wut", "focus": "Fokus"}
+
+
+# Ansichten im Stapel - in dieser Reihenfolge angelegt.
+WEIGHTS, ABILITIES, TALENTS, DETAILS, DOLL, TIMELINE, HISTORY = range(7)
 
 
 def stat_label(name: str) -> str:
@@ -239,6 +269,40 @@ def _loader(manager) -> SavedDataLoader:
     return loader
 
 
+def text_label() -> QLabel:
+    """Wie `muted_label`, aber zum Lesen statt als Randnotiz (1.8.0)."""
+
+    label = muted_label()
+
+    label.setFont(font("body"))
+
+    restyle(label, f"color:{tokens.TEXT['secondary']};background:transparent;")
+
+    return label
+
+
+class StatusLabel(QLabel):
+    """Eine Meldung, die ohne Text keinen Platz nimmt."""
+
+    def __init__(self):
+
+        super().__init__("")
+
+        self.setFont(font("body"))
+
+        self.setWordWrap(True)
+
+        restyle(self, f"color:{tokens.TEXT['secondary']};background:transparent;")
+
+        self.setVisible(False)
+
+    def setText(self, text: str):
+
+        super().setText(text)
+
+        self.setVisible(bool(text))
+
+
 class SimPage(Page):
 
     # Aus dem Rechenthread in den Hauptthread.
@@ -288,15 +352,97 @@ class SimPage(Page):
 
         column = QVBoxLayout(content)
 
-        column.setContentsMargins(0, 0, 0, 0)
+        column.setContentsMargins(0, 0, 14, 24)
+
+        column.setSpacing(16)
 
         #
-        # Charaktere
+        # 1.8.0: von oben nach unten gelesen - wer und was dabei herauskam,
+        # einen neuen Sim starten, dann das Ergebnis in Ansichten über die
+        # ganze Breite. Die Liste der Charaktere steht nur da, wenn es
+        # mehrere gibt; Verlauf und Profile sind eine eigene Ansicht.
         #
+        self.tree = self._build_characters()
 
-        chars = Card()
+        self.char_card = Card()
 
-        chars.addWidget(eyebrow_label("CHARAKTERE MIT SIM-ANFRAGE"))
+        self.char_card.addWidget(self.tree)
+
+        column.addWidget(self.char_card)
+
+        self.hero = SimHero()
+
+        column.addWidget(self.hero)
+
+        column.addWidget(self._build_controls(manager))
+
+        #
+        # Ansichten. Der Wert ist der Index im Stapel.
+        #
+        bar = QHBoxLayout()
+
+        self.view_switch = SegmentedControl([
+            ("Charakter", DOLL), ("Fähigkeiten", ABILITIES), ("Ablauf", TIMELINE), ("Gewichte", WEIGHTS),
+            ("Talente", TALENTS), ("Verlauf", HISTORY), ("Details", DETAILS),
+        ])
+
+        self.view_switch.valueChanged.connect(self._on_view)
+
+        bar.addWidget(self.view_switch, 0, Qt.AlignLeft)
+
+        bar.addStretch(1)
+
+        column.addLayout(bar)
+
+        self.views = FittedStack()
+
+        self.doll = PaperDoll()
+
+        for build in (self._build_weights, self._build_abilities, self._build_talents, self._build_details,
+                      lambda: self.doll, self._build_timeline, self._build_history):
+            self.views.addWidget(build())
+
+        self.views.setCurrentIndex(DOLL)
+
+        self.view_switch.setValue(DOLL)
+
+        column.addWidget(self.views)
+
+        column.addStretch(1)
+
+        scroll = QScrollArea()
+
+        scroll.setWidgetResizable(True)
+
+        scroll.setFrameShape(QScrollArea.NoFrame)
+
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+
+        # Mit Auswahl: ein bloßes "background:transparent" erbt jedes Kind,
+        # auch der Akzentknopf "Sim starten" - der stand dann unsichtbar da.
+        restyle(scroll, "QScrollArea{background:transparent;border:none;}")
+
+        scroll.viewport().setAutoFillBackground(False)
+
+        content.setAutoFillBackground(False)
+
+        scroll.setWidget(content)
+
+        self.stack.addWidget(scroll)
+
+        self.addWidget(self.stack, 1)
+
+        icon_store().set_enabled(sim_icons.enabled(getattr(manager, "config", None)))
+
+        self._photo_image, self._photo_stamp = None, None
+
+        self._show_empty()
+
+    # --------------------------------------------------
+    # Aufbau (1.8.0 in Abschnitte zerlegt)
+    # --------------------------------------------------
+
+    def _build_characters(self) -> QTreeWidget:
 
         self.tree = QTreeWidget()
 
@@ -305,8 +451,6 @@ class SimPage(Page):
         self.tree.setHeaderLabels(["Charakter", "Klasse", "Anfrage", "Ergebnis"])
 
         self.tree.setRootIsDecorated(False)
-
-        self.tree.setMinimumHeight(140)
 
         style_tree(self.tree)
 
@@ -319,49 +463,12 @@ class SimPage(Page):
 
         self.tree.currentItemChanged.connect(lambda *_: self._on_selected())
 
-        chars.addWidget(self.tree, 1)
+        return self.tree
 
-        column.addWidget(chars, 1)
-
-        #
-        # Rechnen
-        #
+    def _build_controls(self, manager) -> QWidget:
+        """Eine Zeile zum Rechnen; alles Seltenere steht hinter „Einstellungen“."""
 
         controls = Card()
-
-        controls.addWidget(eyebrow_label("RECHNEN"))
-
-        #
-        # 1.6.0: Name des Profils (core/sim/profiles.py). Vorgeschlagen:
-        # das Profil mit denselben Talenten, sonst der Hauptbaum.
-        #
-        prow = QWidget()
-
-        pline = QHBoxLayout(prow)
-
-        pline.setContentsMargins(0, 0, 0, 0)
-
-        plabel = muted_label()
-
-        plabel.setText("Speichern als Profil")
-
-        pline.addWidget(plabel)
-
-        self.profile_box = QComboBox()
-
-        self.profile_box.setEditable(True)
-
-        self.profile_box.setInsertPolicy(QComboBox.NoInsert)
-
-        self.profile_box.setToolTip(
-            "Unter diesem Namen steht der Sim im Spiel. Ein gleichnamiges Profil wird ersetzt.\n"
-            "Mehrere Profile, etwa für zwei Skillungen: WeintCodex nimmt im Spiel von selbst das "
-            "Profil, das zu deinen gerade gelernten Talenten passt."
-        )
-
-        pline.addWidget(self.profile_box, 1)
-
-        controls.addWidget(prow)
 
         row = QWidget()
 
@@ -403,27 +510,6 @@ class SimPage(Page):
 
         line.addWidget(self.kind_box)
 
-        #
-        # 1.5.0: Begleiter des Jägers - wie im Spiel (Codex ab 1.1.23.0),
-        # ohne oder ein Tier zum Ausprobieren. Nur für Jäger sichtbar.
-        #
-        self.pet_box = QComboBox()
-
-        for label, key in sim_hunter.pet_choices():
-            self.pet_box.addItem(label, key)
-
-        self.pet_box.setToolTip(
-            "Wie im Spiel: das Tier, das WeintCodex zuletzt draußen gesehen hat. Ist keines draußen "
-            "und „Einsamer Wolf“ geskillt, ohne Tier.\nOder ein Tier zum Ausprobieren – Tempo und "
-            "Fähigkeiten des Tieres kommen dann aus der Begleiter-Vorlage von wowsims."
-        )
-
-        self.pet_box.currentIndexChanged.connect(lambda *_: self._show_fight())
-
-        self.pet_box.setVisible(False)
-
-        line.addWidget(self.pet_box)
-
         self.iterations_box = QComboBox()
 
         for n in service.ITERATIONS:
@@ -434,6 +520,27 @@ class SimPage(Page):
         self.iterations_box.setToolTip("Mehr Durchläufe: genauer, dauert länger.")
 
         line.addWidget(self.iterations_box)
+
+        controls.addWidget(row)
+
+        for box, letters in ((self.template_box, 14), (self.kind_box, 14), (self.iterations_box, 10)):
+
+            # Sonst ist jede Liste so breit wie ihr längster Eintrag.
+            box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+
+            box.setMinimumContentsLength(letters)
+
+        # Zweite Zeile: womit gerechnet würde (ohne die Einstellungen zu
+        # öffnen), rechts die Knöpfe.
+        row = QWidget()
+
+        line = QHBoxLayout(row)
+
+        line.setContentsMargins(0, 2, 0, 0)
+
+        self.fight_short = text_label()
+
+        line.addWidget(self.fight_short, 1)
 
         self.start_button = QPushButton("Sim starten")
 
@@ -455,7 +562,76 @@ class SimPage(Page):
 
         line.addWidget(self.cancel_button)
 
+        self.more_button = QPushButton("Einstellungen")
+
+        self.more_button.setObjectName("secondary")
+
+        self.more_button.setCheckable(True)
+
+        self.more_button.setCursor(Qt.PointingHandCursor)
+
+        self.more_button.toggled.connect(self._on_more)
+
+        line.insertWidget(line.indexOf(self.start_button), self.more_button)
+
         controls.addWidget(row)
+
+        self.more = QWidget()
+
+        extra = QVBoxLayout(self.more)
+
+        extra.setContentsMargins(0, 6, 0, 0)
+
+        extra.setSpacing(8)
+
+        #
+        # 1.6.0: Name des Profils (core/sim/profiles.py). Vorgeschlagen:
+        # das Profil mit denselben Talenten, sonst der Hauptbaum.
+        #
+        prow = QWidget()
+
+        pline = QHBoxLayout(prow)
+
+        pline.setContentsMargins(0, 0, 0, 0)
+
+        plabel = muted_label()
+
+        plabel.setText("Speichern als Profil")
+
+        pline.addWidget(plabel)
+
+        self.profile_box = QComboBox()
+
+        self.profile_box.setEditable(True)
+
+        self.profile_box.setInsertPolicy(QComboBox.NoInsert)
+
+        self.profile_box.setToolTip(
+            "Unter diesem Namen steht der Sim im Spiel. Ein gleichnamiges Profil wird ersetzt.\n"
+            "Mehrere Profile, etwa für zwei Skillungen: WeintCodex nimmt im Spiel von selbst das "
+            "Profil, das zu deinen gerade gelernten Talenten passt."
+        )
+
+        pline.addWidget(self.profile_box, 1)
+
+        self.pet_box = QComboBox()
+
+        for label, key in sim_hunter.pet_choices():
+            self.pet_box.addItem(label, key)
+
+        self.pet_box.setToolTip(
+            "Wie im Spiel: das Tier, das WeintCodex zuletzt draußen gesehen hat. Ist keines draußen "
+            "und „Einsamer Wolf“ geskillt, ohne Tier.\nOder ein Tier zum Ausprobieren – Tempo und "
+            "Fähigkeiten des Tieres kommen dann aus der Begleiter-Vorlage von wowsims."
+        )
+
+        self.pet_box.currentIndexChanged.connect(lambda *_: self._show_fight())
+
+        self.pet_box.setVisible(False)
+
+        pline.addWidget(self.pet_box)
+
+        extra.addWidget(prow)
 
         #
         # 1.6.0: „Bereitlegen & neu laden“ im Spiel (Codex ab 1.1.24.0) -
@@ -474,7 +650,7 @@ class SimPage(Page):
 
         self.auto_box.toggled.connect(self._on_auto)
 
-        controls.addWidget(self.auto_box)
+        extra.addWidget(self.auto_box)
 
         # 1.7.0: was WeintCodex (ab 1.1.29.0) ohne Knopf für fällig hält.
         self.auto_due_box = QCheckBox("Fällige Sims auch ohne Knopf im Spiel rechnen")
@@ -490,19 +666,37 @@ class SimPage(Page):
 
         self.auto_due_box.toggled.connect(self._on_auto_due)
 
-        controls.addWidget(self.auto_due_box)
+        extra.addWidget(self.auto_due_box)
+
+        self.icons_box = QCheckBox("Symbole der Gegenstände und Zauber von Blizzards Bilderserver laden")
+
+        self.icons_box.setToolTip(
+            "Die Companion liefert keine Bilder aus dem Spiel mit. Mit diesem Haken holt sie jedes Symbol "
+            "einmal von render.worldofwarcraft.com und behält es. Übertragen wird nur der Name des Symbols. "
+            "Ohne Haken stehen eigene Zeichen da."
+        )
+
+        self.icons_box.setChecked(sim_icons.enabled(getattr(manager, "config", None)))
+
+        self.icons_box.toggled.connect(self._on_icons)
+
+        extra.addWidget(self.icons_box)
 
         self.fight_line = muted_label()
 
         self.fight_line.setWordWrap(True)
 
-        controls.addWidget(self.fight_line)
+        extra.addWidget(self.fight_line)
 
         self.custom = self._build_custom()
 
         self.custom.setVisible(False)
 
         controls.addWidget(self.custom)
+
+        controls.root.insertWidget(controls.root.indexOf(self.custom), self.more)
+
+        self.more.setVisible(False)
 
         self.progress = QProgressBar()
 
@@ -514,7 +708,7 @@ class SimPage(Page):
 
         controls.addWidget(self.progress)
 
-        self.status = muted_label()
+        self.status = StatusLabel()
 
         controls.addWidget(self.status)
 
@@ -527,15 +721,325 @@ class SimPage(Page):
 
         controls.addWidget(self.change_note)
 
-        column.addWidget(controls)
+        return controls
 
-        #
-        # 1.6.0: Profile des Charakters
-        #
+    def _on_more(self, on: bool):
+
+        self.more.setVisible(on)
+
+    def _on_icons(self, on: bool):
+
+        self._save_switch(sim_icons.CONFIG_KEY, on)
+
+        icon_store().set_enabled(on)
+
+    def _build_weights(self) -> QWidget:
+
+        card = Card()
+
+        wcol = card.root
+
+        self.weights = QTreeWidget()
+
+        self.weights.setColumnCount(3)
+
+        self.weights.setHeaderLabels(["Wert", "Gewicht", "± Unsicherheit"])
+
+        self.weights.setRootIsDecorated(False)
+
+        style_tree(self.weights)
+
+        whead = self.weights.header()
+
+        whead.setSectionResizeMode(0, QHeaderView.Stretch)
+
+        for i in (1, 2):
+            whead.setSectionResizeMode(i, QHeaderView.ResizeToContents)
+
+        wcol.addWidget(self.weights)
+
+        self.weights.setItemDelegateForColumn(1, BarDelegate(self.weights))
+
+        whead.setStretchLastSection(False)
+
+        whead.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+
+        whead.setSectionResizeMode(1, QHeaderView.Stretch)
+
+        side = Card()
+
+        side.addWidget(eyebrow_label("WAS DAS HEISST"))
+
+        self.weights_note = text_label()
+
+        side.addWidget(self.weights_note)
+
+        return SideBySide(card, side)
+
+    def _build_abilities(self) -> QWidget:
+
+        box = QWidget()
+
+        col = QVBoxLayout(box)
+
+        col.setContentsMargins(0, 0, 0, 0)
+
+        col.setSpacing(16)
+
+        self.ability_empty = self._note_card()
+
+        col.addWidget(self.ability_empty)
+
+        self.ability_card = Card()
+
+        self.ability_card.addWidget(eyebrow_label("FÄHIGKEITEN IM MITTEL"))
+
+        self.ability_note = muted_label()
+
+        self.ability_card.addWidget(self.ability_note)
+
+        self.abilities = AbilityTable([("Schaden/s", 84), ("je Kampf", 72), ("Ø Treffer", 80), ("kritisch", 70),
+                                       ("verfehlt", 70)])
+
+        self.ability_card.addWidget(self.abilities)
+
+        self.aura_card = Card()
+
+        self.aura_card.addWidget(eyebrow_label("BUFFS UND WIRKUNGEN"))
+
+        note = muted_label()
+
+        note.setText("Wie viel vom Kampf sie im Mittel an waren. Was immer an ist, steht nicht da.")
+
+        self.aura_card.addWidget(note)
+
+        self.aura_table = AbilityTable([("aktiv", 70), ("je Kampf", 80)], first="Wirkung")
+
+        self.aura_card.addWidget(self.aura_table)
+
+        col.addWidget(SideBySide(self.ability_card, self.aura_card, (8, 5)))
+
+        return box
+
+    def _build_timeline(self) -> QWidget:
+
+        box = QWidget()
+
+        col = QVBoxLayout(box)
+
+        col.setContentsMargins(0, 0, 0, 0)
+
+        self.timeline_empty = self._note_card()
+
+        col.addWidget(self.timeline_empty)
+
+        self.timeline_card = Card()
+
+        head = QHBoxLayout()
+
+        head.addWidget(eyebrow_label("EIN BEISPIELKAMPF"))
+
+        head.addStretch(1)
+
+        self.span_switch = SegmentedControl([("30 s", 30.0), ("1 min", 60.0), ("2 min", 120.0), ("Ganz", 1e9)])
+
+        self.span_switch.setValue(60.0)
+
+        head.addWidget(self.span_switch)
+
+        self.timeline_card.addLayout(head)
+
+        self.timeline_note = muted_label()
+
+        self.timeline_card.addWidget(self.timeline_note)
+
+        self.timeline = CastTimeline()
+
+        self.span_switch.valueChanged.connect(self._on_span)
+
+        self.timeline_card.addWidget(self.timeline)
+
+        legend = muted_label()
+
+        legend.setTextFormat(Qt.RichText)
+
+        legend.setText(
+            f"<span style='color:{tokens.TEXT['primary']}'>●</span> Treffer &nbsp; "
+            f"<span style='color:{tokens.STATE['warn']}'>●</span> kritisch &nbsp; "
+            f"<span style='color:{tokens.STATE_TEXT['error']}'>✕</span> verfehlt &nbsp; · kleine Punkte: Schaden über "
+            "Zeit &nbsp;·&nbsp; Balken: Wirkzeit, blass dahinter die globale Abklingzeit &nbsp;·&nbsp; "
+            "Ziehen verschiebt, Strg + Mausrad vergrößert, Drüberfahren nennt die Zahlen."
+        )
+
+        self.timeline_card.addWidget(legend)
+
+        col.addWidget(self.timeline_card)
+
+        return box
+
+    def _on_span(self, span):
+
+        self.timeline.show_span(float(span))
+
+    def _note_card(self) -> Card:
+        """Statt einer leeren Ansicht: warum nichts da ist und was hilft."""
+
+        card = Card()
+
+        label = muted_label()
+
+        card.addWidget(label)
+
+        card.label = label
+
+        return card
+
+    def _build_talents(self) -> QWidget:
+
+        tbox = QWidget()
+        tcol = QVBoxLayout(tbox)
+        tcol.setContentsMargins(0, 4, 0, 0)
+        tcol.setSpacing(6)
+        self.talents_text = QLabel("")
+        self.talents_text.setWordWrap(True)
+        self.talents_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        tcol.addWidget(self.talents_text)
+        self.talent_editor = TalentEditor()
+        self.talent_editor.pointsChanged.connect(self._update_talent_sim)
+        self.talent_editor.simulate.connect(self._sim_talents)
+        tcol.addWidget(self.talent_editor, 1)
+        return tbox
+
+    def _build_details(self) -> QWidget:
+
+        box = QWidget()
+
+        col = QVBoxLayout(box)
+
+        col.setContentsMargins(0, 0, 0, 0)
+
+        col.setSpacing(16)
+
+        top = Card()
+
+        top.addWidget(eyebrow_label("DIESER LAUF"))
+
+        self.result_head = text_label()
+
+        top.addWidget(self.result_head)
+
+        self.fight_text = QLabel("")
+
+        self.fight_text.setWordWrap(True)
+
+        self.fight_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
+        top.addWidget(self.fight_text)
+
+        self.result_foot = muted_label()
+
+        top.addWidget(self.result_foot)
+
+        col.addWidget(top)
+
+        list_card = Card()
+
+        list_card.addWidget(eyebrow_label("AUSRÜSTUNG ALS LISTE"))
+
+        self.gear = QTreeWidget()
+
+        self.gear.setColumnCount(4)
+
+        self.gear.setHeaderLabels(["Platz", "Gegenstand", "Stufe", "Verzauberung"])
+
+        self.gear.setRootIsDecorated(False)
+
+        style_tree(self.gear)
+
+        ghead = self.gear.header()
+
+        ghead.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+
+        ghead.setSectionResizeMode(1, QHeaderView.Stretch)
+
+        ghead.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+
+        ghead.setSectionResizeMode(3, QHeaderView.Stretch)
+
+        list_card.addWidget(self.gear)
+
+        col.addWidget(list_card)
+
+        return box
+
+    def _build_history(self) -> QWidget:
+
+        box = QWidget()
+
+        across = QVBoxLayout(box)
+
+        across.setContentsMargins(0, 0, 0, 0)
+
+        across.setSpacing(16)
+
+        rcard = Card()
+
+        rcard.addWidget(eyebrow_label("ALLE LÄUFE"))
+
+        left = rcard.root
+
+        self.runs = QTreeWidget()
+
+        self.runs.setColumnCount(3)
+
+        self.runs.setHeaderLabels(["Gerechnet", "Vorlage", "Schaden/s"])
+
+        self.runs.setRootIsDecorated(False)
+
+        style_tree(self.runs)
+
+        rhead = self.runs.header()
+
+        rhead.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+
+        rhead.setSectionResizeMode(1, QHeaderView.Stretch)
+
+        rhead.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+
+        self.runs.currentItemChanged.connect(lambda *_: self._show_run())
+
+        left.addWidget(self.runs)
+
+        self.runs_note = muted_label()
+
+        self.runs_note.setText(
+            f"Jeder Sim bleibt hier stehen, höchstens {history.LIMIT} je Charakter. "
+            "Fett: das Ergebnis, das im Spiel steht."
+        )
+
+        left.addWidget(self.runs_note)
+
+        self.replay_button = QPushButton("Mit dieser Ausrüstung neu rechnen")
+
+        self.replay_button.setObjectName("secondary")
+
+        self.replay_button.setCursor(Qt.PointingHandCursor)
+
+        self.replay_button.clicked.connect(self._replay)
+
+        actions = QHBoxLayout()
+
+        actions.addWidget(self.replay_button)
+
+        actions.addStretch(1)
+
+        rcard.addLayout(actions)
+
+        across.addWidget(rcard)
 
         pcard = Card()
 
-        pcard.addWidget(eyebrow_label("PROFILE"))
+        pcard.addWidget(eyebrow_label("PROFILE IM SPIEL"))
 
         self.profile_tree = QTreeWidget()
 
@@ -606,213 +1110,9 @@ class SimPage(Page):
 
         self.profile_card = pcard
 
-        column.addWidget(pcard)
+        across.addWidget(pcard)
 
-        #
-        # Ergebnisse: links jeder Lauf, rechts der gewählte (1.5.0)
-        #
-
-        result = Card()
-
-        result.addWidget(eyebrow_label("ERGEBNISSE"))
-
-        body = QHBoxLayout()
-
-        body.setSpacing(16)
-
-        left = QVBoxLayout()
-
-        self.runs = QTreeWidget()
-
-        self.runs.setColumnCount(3)
-
-        self.runs.setHeaderLabels(["Gerechnet", "Vorlage", "Schaden/s"])
-
-        self.runs.setRootIsDecorated(False)
-
-        self.runs.setMinimumWidth(300)
-
-        self.runs.setMinimumHeight(200)
-
-        style_tree(self.runs)
-
-        rhead = self.runs.header()
-
-        rhead.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-
-        rhead.setSectionResizeMode(1, QHeaderView.Stretch)
-
-        rhead.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-
-        self.runs.currentItemChanged.connect(lambda *_: self._show_run())
-
-        left.addWidget(self.runs, 1)
-
-        self.runs_note = muted_label()
-
-        self.runs_note.setText(
-            f"Jeder Sim bleibt hier stehen, höchstens {history.LIMIT} je Charakter. "
-            "Fett: das Ergebnis, das im Spiel steht."
-        )
-
-        left.addWidget(self.runs_note)
-
-        body.addLayout(left, 2)
-
-        right = QVBoxLayout()
-
-        self.result_head = muted_label()
-
-        right.addWidget(self.result_head)
-
-        # Wert = Index im Stapel; die Charakteransicht (1.5.0) liegt hinten,
-        # steht aber vorn und ist die erste Ansicht.
-        self.view_switch = SegmentedControl([
-            ("Charakter", 4), ("Statgewichte", 0), ("Liste", 1), ("Talente", 2), ("Kampf", 3),
-        ])
-
-        self.view_switch.valueChanged.connect(self._on_view)
-
-        right.addWidget(self.view_switch, 0, Qt.AlignLeft)
-
-        self.views = QStackedWidget()
-
-        weights_view = QWidget()
-
-        wcol = QVBoxLayout(weights_view)
-
-        wcol.setContentsMargins(0, 0, 0, 0)
-
-        self.weights = QTreeWidget()
-
-        self.weights.setColumnCount(3)
-
-        self.weights.setHeaderLabels(["Wert", "Gewicht", "± Unsicherheit"])
-
-        self.weights.setRootIsDecorated(False)
-
-        self.weights.setMinimumHeight(200)
-
-        style_tree(self.weights)
-
-        whead = self.weights.header()
-
-        whead.setSectionResizeMode(0, QHeaderView.Stretch)
-
-        for i in (1, 2):
-            whead.setSectionResizeMode(i, QHeaderView.ResizeToContents)
-
-        wcol.addWidget(self.weights, 1)
-
-        self.weights_note = muted_label()
-
-        wcol.addWidget(self.weights_note)
-
-        self.views.addWidget(weights_view)
-
-        self.gear = QTreeWidget()
-
-        self.gear.setColumnCount(4)
-
-        self.gear.setHeaderLabels(["Platz", "Gegenstand", "Stufe", "Verzauberung"])
-
-        self.gear.setRootIsDecorated(False)
-
-        style_tree(self.gear)
-
-        ghead = self.gear.header()
-
-        ghead.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-
-        ghead.setSectionResizeMode(1, QHeaderView.Stretch)
-
-        ghead.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-
-        ghead.setSectionResizeMode(3, QHeaderView.Stretch)
-
-        self.views.addWidget(self.gear)
-
-        # 1.5.0: Talente zum Ansehen und Ändern (gui/widgets/talenttree.py).
-        tbox = QWidget()
-        tcol = QVBoxLayout(tbox)
-        tcol.setContentsMargins(0, 4, 0, 0)
-        tcol.setSpacing(6)
-        self.talents_text = QLabel("")
-        self.talents_text.setWordWrap(True)
-        self.talents_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        tcol.addWidget(self.talents_text)
-        self.talent_editor = TalentEditor()
-        self.talent_editor.pointsChanged.connect(self._update_talent_sim)
-        self.talent_editor.simulate.connect(self._sim_talents)
-        tcol.addWidget(self.talent_editor, 1)
-        self.views.addWidget(tbox)
-
-        self.fight_text = self._text_view()
-
-        self.doll = PaperDoll()
-
-        self.views.addWidget(self.doll)
-
-        self.views.setCurrentIndex(4)
-
-        self.view_switch.setValue(4)
-
-        right.addWidget(self.views, 1)
-
-        self.result_foot = muted_label()
-
-        right.addWidget(self.result_foot)
-
-        actions = QHBoxLayout()
-
-        self.replay_button = QPushButton("Mit dieser Ausrüstung neu rechnen")
-
-        self.replay_button.setObjectName("secondary")
-
-        self.replay_button.setCursor(Qt.PointingHandCursor)
-
-        self.replay_button.clicked.connect(self._replay)
-
-        actions.addWidget(self.replay_button)
-
-        actions.addStretch(1)
-
-        right.addLayout(actions)
-
-        body.addLayout(right, 3)
-
-        result.addLayout(body, 1)
-
-        column.addWidget(result, 4)
-
-        #
-        # Seit 1.5.0 rollt die Seite: die Charakteransicht braucht die
-        # Höhe von acht Plätzen und den Waffen darunter.
-        #
-
-        scroll = QScrollArea()
-
-        scroll.setWidgetResizable(True)
-
-        scroll.setFrameShape(QScrollArea.NoFrame)
-
-        # Mit Auswahl: ein bloßes "background:transparent" erbt jedes Kind,
-        # auch der Akzentknopf "Sim starten" - der stand dann unsichtbar da.
-        restyle(scroll, "QScrollArea{background:transparent;border:none;}")
-
-        scroll.viewport().setAutoFillBackground(False)
-
-        content.setAutoFillBackground(False)
-
-        content.setMinimumHeight(1180)
-
-        scroll.setWidget(content)
-
-        self.stack.addWidget(scroll)
-
-        self.addWidget(self.stack, 1)
-
-        self._show_empty()
+        return box
 
     # --------------------------------------------------
 
@@ -1013,6 +1313,7 @@ class SimPage(Page):
 
         if t is None:
             self.fight_line.setText("")
+            self.fight_short.setText("")
             return
 
         f = self.custom_fight() or sim_fight.defaults_of(t)
@@ -1021,6 +1322,7 @@ class SimPage(Page):
         # und was sie vorgibt und was nicht: gerechnet wird mit deinen Talenten.
         req = self._selected()
         lines = ["Kampf: " + sim_fight.describe(f), "Vorlage: " + t.title]
+        self.fight_short.setText(sim_fight.describe(f))
         if req is not None and req.talents is not None:
             mine = catalog.tree_summary(t.cls, catalog.talent_string(t.cls, req.talents).string)
             gives = "Drehung und Kampf" if t.cls == "hunter" else "Drehung, Begleiter und Kampf"
@@ -1178,6 +1480,10 @@ class SimPage(Page):
 
         self.tree.blockSignals(False)
 
+        fit_tree(self.tree, most=6)
+
+        self.char_card.setVisible(self.tree.topLevelItemCount() > 1)
+
         self.header.setTitle(self._title())
 
         self._on_selected()
@@ -1332,6 +1638,12 @@ class SimPage(Page):
 
         self.views.setCurrentIndex(int(index))
 
+        # Zeilenhöhen stimmen erst, wenn der Baum einmal gezeichnet ist.
+        for tree in (self.weights, self.gear, self.profile_tree):
+            fit_tree(tree)
+
+        fit_tree(self.runs, most=12)
+
     def _runs(self) -> list:
 
         req = self._selected()
@@ -1427,6 +1739,8 @@ class SimPage(Page):
 
         self.runs.blockSignals(False)
 
+        fit_tree(self.runs, most=12)
+
         self._show_run()
 
     def _show_run(self):
@@ -1448,9 +1762,18 @@ class SimPage(Page):
             for label in (self.result_foot, self.weights_note, self.talents_text, self.fight_text):
                 label.setText("")
 
+            for tree in (self.weights, self.gear):
+                fit_tree(tree)
+
             self._fill_doll(None, req)
 
             self._fill_talents(None)
+
+            self._fill_abilities(None)
+
+            self._fill_timeline(None)
+
+            self._fill_hero(None, req)
 
             self._update_buttons()
 
@@ -1505,7 +1828,13 @@ class SimPage(Page):
 
         self._fill_fight(run)
 
-        foot = ["Hinweis: " + w for w in run.get("warnings") or []]
+        self._fill_abilities(run)
+
+        self._fill_timeline(run)
+
+        self._fill_hero(run, req)
+
+        foot = ["Hinweis: " + w for w in dict.fromkeys(run.get("warnings") or [])]
 
         foot += self._gear_notes
 
@@ -1523,19 +1852,25 @@ class SimPage(Page):
 
         ref = run.get("ref") or ""
 
+        top = max((abs(v) for v in ep.values()), default=0)
+
         for name, value in sorted(ep.items(), key=lambda kv: -abs(kv[1])):
 
             err = se.get(name)
 
             item = QTreeWidgetItem([
                 stat_label(name) + (" (Bezug = 1)" if name == ref else ""),
-                f"{value:.2f}",
-                f"{err:.2f}" if isinstance(err, (int, float)) else "?",
+                f"{value:.2f}".replace(".", ","),
+                f"{err:.2f}".replace(".", ",") if isinstance(err, (int, float)) else "?",
             ])
 
             item.setToolTip(0, name)
 
+            item.setData(1, BAR_ROLE, value / top if top and value >= 0.005 else 0.0)
+
             self.weights.addTopLevelItem(item)
+
+        fit_tree(self.weights)
 
         note = []
 
@@ -1564,7 +1899,7 @@ class SimPage(Page):
             note.append(f"Das Addon hat {len(req.candidates)} Gegenstände zum Messen vorgeschlagen – "
                         "beim nächsten Sim misst die Companion sie mit.")
 
-        self.weights_note.setText("\n".join(note))
+        self.weights_note.setText("\n\n".join(note))
 
     def _describe(self, row: dict, run: dict | None) -> dict:
         """
@@ -1578,6 +1913,11 @@ class SimPage(Page):
         item_id = row.get("id")
 
         german = game.get("name") or (self.data.names.get(item_id) if isinstance(item_id, int) else None)
+
+        if not german and isinstance(item_id, int):
+            # 1.8.0: aus den Datentabellen des Clients (core/sim/names.py) -
+            # dort ohne den Zusatz der Zufallswerte ("des Falken").
+            german = sim_names.item(item_id) if not row.get("suffix") else ""
 
         english = False
 
@@ -1596,6 +1936,8 @@ class SimPage(Page):
 
         if game.get("enchant"):
             enchant = game["enchant"]
+        elif row.get("enchant") and sim_names.enchant(row["enchant"]):
+            enchant = sim_names.enchant(row["enchant"])
         elif row.get("enchantName"):
             enchant, enchant_english = row["enchantName"], True
         elif row.get("enchant"):
@@ -1647,6 +1989,8 @@ class SimPage(Page):
         if not self.gear.topLevelItemCount():
             self.gear.addTopLevelItem(QTreeWidgetItem(["", "Keine Ausrüstung gemerkt.", "", ""]))
 
+        fit_tree(self.gear)
+
         notes = []
 
         if english:
@@ -1668,7 +2012,7 @@ class SimPage(Page):
         """Die Charakteransicht: Plätze ringsum, Werte in der Mitte."""
 
         from core.sim import value as sim_value
-        from gui.theme.wow_colors import QUALITY_COLORS
+        from gui.theme.wow_colors import QUALITY_COLORS, QUALITY_TEXT
 
         rows = run.get("gearRows") if run else None
 
@@ -1684,7 +2028,7 @@ class SimPage(Page):
 
         slots = {}
 
-        total, counted = 0.0, 0
+        total, counted, bare, levels = 0.0, 0, 0, []
 
         for row in rows or []:
 
@@ -1698,8 +2042,21 @@ class SimPage(Page):
                 "caption": history.SLOT_LABELS.get(slot, slot),
                 "name": d["name"],
                 "color": QUALITY_COLORS.get(d["quality"]) if d["quality"] is not None else None,
+                "text": QUALITY_TEXT.get(d["quality"]) if d["quality"] is not None else None,
+                "icon": sim_names.item_icon(row.get("id")),
                 "sub": sub,
             }
+
+            if d["ilvl"]:
+                levels.append(d["ilvl"])
+
+            if not d["enchant"] and slot in ENCHANT_SLOTS:
+
+                bare += 1
+
+                info["sub"] = " · ".join(x for x in (sub, "nicht verzaubert") if x)
+
+                info["subColor"] = tokens.STATE_TEXT["warn"]
 
             tip = [d["name"]]
 
@@ -1718,7 +2075,9 @@ class SimPage(Page):
 
                 counted += 1
 
-                info["value"] = f"Wert {_number(worth['value'])} {stat_label(ref)}"
+                info["value"] = _number(worth["value"])
+
+                info["worth"] = worth["value"]
 
                 tip.append("")
 
@@ -1756,10 +2115,320 @@ class SimPage(Page):
 
             slots[slot] = info
 
+        # Balken: Wert des Teils im Verhältnis zum stärksten.
+        top = max((i["worth"] for i in slots.values() if i.get("worth")), default=0)
+
+        for info in slots.values():
+            if top and info.get("worth"):
+                info["share"] = info["worth"] / top
+
+        self._gear_facts = {"levels": levels, "bare": bare}
+
         for slot, label in history.SLOT_LABELS.items():
             slots.setdefault(slot, {"caption": label})
 
         self.doll.set_data(slots, self._doll_center(run, req, total if counted else None))
+
+    # --------------------------------------------------
+    # 1.8.0: Kopf, Fähigkeiten, Zeitstrahl
+    # --------------------------------------------------
+
+    def _photo(self, req):
+        """(Foto des Charakters oder None, Hinweis statt des Fotos)."""
+
+        if req is None:
+            return None, ""
+
+        path, note = self.data.photos.get(req.key, ("", ""))
+
+        if path:
+
+            # Je Datei einmal lesen: die Ansicht wird bei jedem Lauf neu gefüllt.
+            try:
+                stamp = (path, os.stat(path).st_mtime_ns)
+            except OSError:
+                stamp = None
+
+            if stamp and stamp != self._photo_stamp:
+                self._photo_image, self._photo_stamp = QImage(path), stamp
+
+            if stamp and not self._photo_image.isNull():
+                return self._photo_image, ""
+
+        return None, note or (
+            "Hier kann dein Charakter stehen, so wie er im Spiel aussieht – mit Transmogrifikation. "
+            "Im Spiel /wc foto eingeben, danach /reload (ab WeintCodex 1.1.33.0)."
+        )
+
+    def _comparable(self, run: dict) -> list:
+        """Läufe mit derselben Vorlage und demselben Kampf, ohne Wiederholungen, ältester zuerst."""
+
+        same = [r for r in self._runs()
+                if not r.get("replayOf") and r.get("template") == run.get("template")
+                and r.get("fightText") == run.get("fightText") and metric_text(r.get("metrics"), "dps")]
+
+        return sorted(same, key=lambda r: r.get("at") or 0)
+
+    def _fill_hero(self, run: dict | None, req):
+
+        token = (req.class_token if req else "") or service.results.class_of(run or {})
+
+        data = {"class": token.capitalize() if token else "", "title": req.name if req else ""}
+
+        about = [f"Stufe {req.level}" if req and req.level else "", catalog.class_label(token) if token else ""]
+
+        note = self.change_text(req) if req else ""
+
+        if run is None:
+
+            data["subtitle"] = " · ".join(x for x in about if x)
+
+            data["state"] = "Noch kein Sim gerechnet." if req and req.has_request else "Noch keine Anfrage aus dem Spiel."
+
+            data["main"] = ("Schaden pro Sekunde", "–", "noch nicht gerechnet")
+
+            self.hero.set_data(data)
+
+            return
+
+        data["subtitle"] = " · ".join(x for x in about + [run.get("talentText") or ""] if x)
+
+        when = time.strftime("%d.%m. %H:%M", time.localtime(run.get("at") or 0))
+
+        current = any(history.is_current(run, p) for p in self._profile_recs(req))
+
+        if current and note:
+            data["state"], data["stateTone"] = note, "warn"
+        elif current:
+            data["state"], data["stateTone"] = f"Gerechnet {when} · steht im Spiel", "good"
+        else:
+            data["state"] = f"Gerechnet {when} · nur hier, nicht im Spiel"
+
+        # Heiler werden an der Heilung gemessen, alle anderen am Schaden.
+        key = "hps" if self._heals(run) else "dps"
+
+        m = (run.get("metrics") or {}).get(key) or {}
+
+        caption = "Heilung pro Sekunde" if key == "hps" else "Schaden pro Sekunde"
+
+        se = m.get("se")
+
+        data["main"] = (caption, _number(m["avg"]) if "avg" in m else "–",
+                        f"± {_number(se)}" if isinstance(se, (int, float)) else
+                        ("" if "avg" in m else "nicht gemessen"), "",
+                        "\n".join(metrics_line(run.get("metrics")).split(" · ")))
+
+        same = self._comparable(run)
+
+        before = [r for r in same if (r.get("at") or 0) < (run.get("at") or 0)]
+
+        if before and key == "dps":
+
+            a, b = run["metrics"]["dps"], before[-1]["metrics"]["dps"]
+
+            diff = a["avg"] - b["avg"]
+
+            err = (float(a.get("se") or 0) ** 2 + float(b.get("se") or 0) ** 2) ** 0.5
+
+            measurable = diff != 0 and abs(diff) >= 2 * err
+
+            sign = "+" if diff > 0 else ("−" if diff < 0 else "±")
+
+            data["change"] = (
+                "Zum Lauf davor", f"{sign}{_number(abs(diff))}",
+                "" if measurable else "nicht messbar",
+                ("good" if diff > 0 else "bad") if measurable else "",
+                "Gegen den vorigen Lauf mit derselben Vorlage und demselben Kampf vom "
+                + time.strftime("%d.%m. %H:%M", time.localtime(before[-1].get("at") or 0))
+                + ". Unter zwei Standardfehlern gilt der Unterschied als nicht messbar.",
+            )
+
+        facts = getattr(self, "_gear_facts", None) or {}
+
+        levels = facts.get("levels") or []
+
+        if levels:
+
+            bare = facts.get("bare") or 0
+
+            data["gear"] = (
+                "Gegenstandsstufe", _number(sum(levels) / len(levels)),
+                f"{bare} ohne Verzauberung" if bare else "alles verzaubert", "",
+                f"Mittel über {len(levels)} Teile mit bekannter Stufe.",
+            )
+
+        if key == "dps" and len(same) > 1:
+
+            values = [r["metrics"]["dps"]["avg"] for r in same]
+
+            data["trend"] = values
+
+            data["trendCaption"] = f"{len(values)} Läufe"
+
+            data["trendTip"] = (f"Schaden pro Sekunde in den Läufen mit derselben Vorlage und demselben Kampf: "
+                                f"{_number(min(values))} bis {_number(max(values))}.")
+
+        self.hero.set_data(data)
+
+    def _heals(self, run: dict) -> bool:
+
+        ratios = list(run.get("ratios") or []) + [0, 0]
+
+        return bool(ratios[1]) and not ratios[0]
+
+    def _spell_name(self, key: str) -> str:
+
+        return sim_names.label(key, self.data.names)
+
+    def _missing_text(self, run: dict | None, what: str) -> str:
+
+        if run is None:
+            return f"Noch kein Sim gerechnet – danach stehen hier {what}."
+
+        return (f"Für diesen Lauf sind {what} nicht gespeichert (vor Companion 1.8.0 gerechnet oder "
+                "die Aufzeichnung ist gescheitert). Der nächste Sim bringt sie mit.")
+
+    def _fill_abilities(self, run: dict | None):
+
+        data = (run or {}).get("abilities") or {}
+
+        units = data.get("units") or []
+
+        self.ability_empty.setVisible(not units)
+
+        self.ability_card.setVisible(bool(units))
+
+        self.aura_card.setVisible(bool(units and data.get("auras")))
+
+        if not units:
+
+            self.ability_empty.label.setText(self._missing_text(run, "die Fähigkeiten"))
+
+            return
+
+        field = "hps" if self._heals(run) else "dps"
+
+        self.abilities.set_column(0, "Heilung/s" if field == "hps" else "Schaden/s")
+
+        merged = [(u, sim_casts.merge_named(u.get("rows") or [], self._spell_name)) for u in units]
+
+        total = sum(r.get(field) or 0 for _, rows in merged for r in rows)
+
+        top = max((r.get(field) or 0 for _, rows in merged for r in rows), default=0)
+
+        rows, plain = [], []
+
+        for unit, entries in merged:
+
+            own = sum(r.get(field) or 0 for r in entries)
+
+            if len(merged) > 1 and own:
+
+                who = sim_names.unit(unit["name"]) if unit.get("name") else "Du selbst"
+
+                rows.append({"section": who, "note": f"{_number(own)} je Sekunde · "
+                                                     f"{_number(100 * own / total)} %" if total else ""})
+
+            for r in entries:
+
+                amount = r.get(field) or 0
+
+                if not amount and (unit.get("name") or not r.get("casts")):
+                    continue
+
+                (rows if amount else plain).append(self._ability_row(r, amount, total, top, field))
+
+        if plain:
+
+            rows.append({"section": "Ohne eigenen Schaden" if field == "dps" else "Ohne eigene Heilung",
+                         "note": "Buffs, Tränke und Vorbereitung"})
+
+            rows += plain
+
+        self.abilities.set_rows(rows)
+
+        self.ability_note.setText(
+            f"Mittel aus {_amount(run.get('iterations') or 0)} Kämpfen zu je {data.get('seconds') or 0:.0f} s. "
+            "Welche Zauber wann kommen, gibt die Vorlage von wowsims vor."
+        )
+
+        most = max((a["up"] for a in data.get("auras") or []), default=0)
+
+        self.aura_table.set_rows([
+            {"icon": sim_names.icon(a["k"]), "name": self._spell_name(a["k"]), "bar": a["up"] / most if most else 0,
+             "color": tokens.STATE["info"],
+             "cells": [f"{_number(a['up'])} %", f"{_amount(a['procs'])}×" if a.get("procs") else "–"]}
+            for a in data.get("auras") or []
+        ])
+
+    def _ability_row(self, r: dict, amount: float, total: float, top: float, field: str) -> dict:
+
+        casts, landed = r.get("casts"), sum(r.get(k) or 0 for k in ("hits", "crits", "ticks"))
+
+        tried = landed + (r.get("avoided") or 0)
+
+        name = self._spell_name(r["k"])
+
+        tip = [name]
+
+        if casts:
+            tip.append(f"{_amount(casts)}× gewirkt je Kampf")
+
+        for key, text in (("hits", "Treffer"), ("crits", "kritische Treffer"), ("ticks", "Ticks über Zeit"),
+                          ("avoided", "verfehlt oder ausgewichen")):
+            if r.get(key):
+                tip.append(f"{_amount(r[key])} {text} je Kampf")
+
+        return {
+            "icon": sim_names.icon(r["k"]), "name": name,
+            "bar": amount / top if top else 0,
+            "shareText": f"{_number(100 * amount / total)} %" if amount and total else "",
+            "cells": [
+                _number(amount) if amount else "–",
+                f"{_number(casts)}×" if casts else "–",
+                f"{r['avg']:,.0f}".replace(",", ".") if r.get("avg") and field == "dps" else "–",
+                f"{_number(r['crit'])} %" if "crit" in r and amount else "–",
+                f"{_number(100 * r['avoided'] / tried)} %" if r.get("avoided") and tried and amount else "–",
+            ],
+            "tip": "\n".join(tip),
+        }
+
+    def _fill_timeline(self, run: dict | None):
+
+        example = (run or {}).get("casts") or {}
+
+        self.timeline_empty.setVisible(not example)
+
+        self.timeline_card.setVisible(bool(example))
+
+        if not example:
+
+            self.timeline_empty.label.setText(self._missing_text(run, "der Beispielkampf und seine Zauber"))
+
+            self.timeline.set_data(None, [], None, str, None)
+
+            return
+
+        pool = example.get("pool")
+
+        if pool:
+            pool = dict(pool, title=POOL_LABELS.get(pool.get("name"), pool.get("name") or ""))
+
+        self.timeline.set_data(
+            sim_casts.lanes(example, self._spell_name), sim_casts.damage_curve(example), pool,
+            self._spell_name, sim_names.icon, end=example.get("end") or 0,
+            unit_names=[sim_names.unit(n) if n else "" for n in example.get("units") or [""]],
+        )
+
+        self.timeline.show_span(float(self.span_switch.value()), None)
+
+        average = ((run.get("metrics") or {}).get("dps") or {}).get("avg")
+
+        self.timeline_note.setText(
+            f"Ein einzelner Kampf über {example.get('end') or 0:.0f} s mit {_number(example.get('dps') or 0)} "
+            "Schaden pro Sekunde" + (f" – im Mittel sind es {_number(average)}" if average else "")
+            + ". Jeder Kampf fällt etwas anders aus; die Mittelwerte stehen unter „Fähigkeiten“."
+        )
 
     def _doll_center(self, run: dict | None, req, total) -> dict:
 
@@ -1767,44 +2436,51 @@ class SimPage(Page):
 
         cls_name = token.capitalize() if token else ""
 
-        center = {"class": cls_name, "title": req.name if req else "", "lines": []}
-
-        parts = [f"Stufe {req.level}" if req and req.level else "", catalog.class_label(token) if token else ""]
-
-        center["subtitle"] = " · ".join(p for p in parts if p)
+        # Name, Stufe, Talente und Schaden stehen seit 1.8.0 im Kopf der Seite.
+        center = {"class": cls_name, "title": "Werte", "lines": []}
 
         if run:
-
-            if run.get("talentText"):
-                center["lines"].append(run["talentText"])
-
-            measured = metric_text(run.get("metrics"), "dps")
-
-            center["lines"].append(f"Schaden pro Sekunde: {measured}" if measured else "Schaden pro Sekunde: nicht gemessen")
 
             if total is not None:
                 center["lines"].append(f"Ausrüstung zusammen: Wert {_number(total)} {stat_label(run.get('ref') or '')}")
 
         stats = (run or {}).get("stats") or {}
 
-        rows = []
+        ep = (run or {}).get("ep") or {}
 
-        for name in history.STAT_ROWS:
-            plain, final = (stats.get("plain") or {}).get(name), (stats.get("final") or {}).get(name)
-            if plain or final:
-                rows.append((stat_label(name), _amount(plain) if plain else "–", _amount(final) if final else "–"))
+        groups = []
 
-        for name in history.PSEUDO_ROWS:
-            pct = (stats.get("pct") or {}).get(name)
-            if pct:
-                rows.append((PCT_LABELS.get(name, name), "", f"{_number(pct)} %"))
+        for title, names in STAT_GROUPS:
 
-        center["stats"] = rows
+            rows = []
+
+            for name in names:
+
+                plain, final = (stats.get("plain") or {}).get(name), (stats.get("final") or {}).get(name)
+
+                # Was nur aus fremden Buffs kommt und kein Gewicht hat (Zauberschaden beim Jäger), ist hier nur Lärm.
+                if (plain or final) and (plain or name in ep):
+                    rows.append((stat_label(name), _amount(plain) if plain else "–", _amount(final) if final else "–"))
+
+            groups.append((title, rows))
+
+        groups.append(("Chancen im Kampf", [
+            (PCT_LABELS.get(name, name), "", f"{_number((stats.get('pct') or {})[name])} %")
+            for name in history.PSEUDO_ROWS if (stats.get("pct") or {}).get(name)
+        ]))
+
+        center["stats"] = groups
+
+        photo, hint = self._photo(req)
+
+        center["photo"], center["hint"] = photo, hint
 
         foot = []
 
         if stats.get("sets"):
-            foot.append("Setboni: " + ", ".join(stats["sets"]) + " (Namen aus wowsims)")
+            foreign = any(not sim_names.set_known(x) for x in stats["sets"])
+            foot.append("Setboni: " + ", ".join(sim_names.set_labels(stats["sets"]))
+                        + (" (teils Namen aus wowsims)" if foreign else ""))
 
         if run and not stats:
             foot.append("Werte des Charakters: für diesen Lauf nicht gerechnet (vor Companion 1.5.0).")

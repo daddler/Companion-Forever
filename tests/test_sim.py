@@ -1159,20 +1159,23 @@ def test_page_shows_the_history_with_gear_and_replays_older_runs():
     assert not page.replay_button.isEnabled()                            # angelegte Ausrüstung
 
     # 1.5.0: Charakteransicht - das Spiel vor dem Bestand vor wowsims, Wert mit Rechenweg
-    from gui.theme.wow_colors import QUALITY_COLORS
+    from gui.theme.wow_colors import QUALITY_TEXT
 
     assert page.views.currentIndex() == 4                                # erste Ansicht
     legs = page.doll.tiles["LegsSlot"]
     assert legs.name.text() == "Beinschienen des Spiels"
-    assert QUALITY_COLORS[4] in legs.name.styleSheet()
+    assert legs.name._color == QUALITY_TEXT[4]
     assert legs.sub.text() == "Stufe 60 · +8 Ausdauer"
-    assert legs.value.text() == "Wert 25,0 Angriffskraft"                # 10 Stärke × 2,5
+    assert legs.value.text() == "25,0"                # 10 Stärke × 2,5
     assert "Stärke: 10 × 2,50 = 25,0" in legs.toolTip() and "Ohne Gewicht im Sim: Ausdauer" in legs.toolTip()
     head = page.doll.tiles["HeadSlot"]
     assert head.name.text() == "Helm der Probe" and head.value.text() == "" and head.value.isHidden()
     assert "Kein Wert" in head.toolTip()                                  # Tabelle kennt ihn nicht
     assert page.doll.tiles["FeetSlot"].name.text() == "leer"
-    assert "Schaden pro Sekunde: 1.234,5 ± 2,0" in page.doll.lines.text()
+    assert page.hero.main.value.text() == "1.234,5" and page.hero.main.note.text() == "± 2,0"
+    # 1.8.0: vor 1.8.0 gerechnet - es steht da, warum nichts da ist, keine leere Tabelle.
+    assert page.ability_card.isHidden() and "1.8.0" in page.ability_empty.label.text()
+    assert page.timeline_card.isHidden() and "nicht gespeichert" in page.timeline_empty.label.text()
     texts = [label.text() for label in page.doll._stat_labels]
     assert "Stärke" in texts and "300" in texts and "400" in texts and "5,5 %" in texts
 

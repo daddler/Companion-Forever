@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.lua_reader import LuaReadError, read_variable
+from core.sim import portrait
 
 
 VARIABLE = "WeintCodex_SavedData"
@@ -64,6 +65,10 @@ class SimRequest:
     # Phase 4: Gegenstände, die das Addon im Bulk-Sim gemessen haben will -
     # [{"item": Itemstring, "slot": Platz, "clear": Platz oder ""}]
     candidates: list = field(default_factory=list)
+
+    # 1.8.0 (Addon ab 1.1.33.0): wann und wo das Foto des Charakters entstand
+    # (core/sim/portrait.py) - unabhängig von der Anfrage.
+    photo: dict | None = None
 
     # 1.5.0 (Addon ab 1.1.22.0): was das Spiel über die angelegten
     # Gegenstände sagt - {Platz: {"name", "quality", "ilvl", "enchant"}},
@@ -211,6 +216,7 @@ def parse_requests(saved) -> SimRequests:
         # Stufe auch ohne Anfrage (Addon ab 1.1.18.0, beim Ein-/Ausschalten),
         # damit ein abgelehnter 60er als 60er erscheint.
         req.level = _int(entry.get("level"))
+        req.photo = portrait.parse(entry.get("photo"))
         req.due = _due(entry.get("due"))
         raw = entry.get("request")
         if isinstance(raw, dict):

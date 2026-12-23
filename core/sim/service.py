@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 
 from core.sim import build as sim_build
+from core.sim import casts as sim_casts
 from core.sim import catalog, history, results, wowsims
 from core.sim import items as sim_items
 
@@ -181,16 +182,33 @@ class SimRun:
             except Exception as exc:  # eine Zugabe - der Sim gilt ohne sie
                 log.info("Werte des Charakters nicht gerechnet: %s", exc)
 
-            metrics, metrics_note = {}, ""
+            metrics, metrics_note, abilities, example = {}, "", {}, {}
             self._status("Miss Schaden im Mittel …")
             try:
                 baseline = server.raid_sim(sim_build.raid_request(built), on_progress=self._progress,
                                            cancelled=self._cancel.is_set)
                 metrics = history.metrics_of(baseline, self.iterations, template)
+                abilities = sim_casts.summary_of(baseline)
             except wowsims.SimError as exc:
                 if self._cancel.is_set():
                     raise
                 metrics_note = f"Schaden im Mittel nicht gemessen: {exc}"
+
+            #
+            # 1.8.0: ein einzelner Kampf mit Protokoll für den Zeitstrahl -
+            # ein Beispiel, kein Mittelwert. Scheitert er, fehlt der Zeitstrahl.
+            #
+            if metrics:
+                self._status("Zeichne einen Beispielkampf auf …")
+                try:
+                    one = sim_build.raid_request(built)
+                    one.sim_options.iterations = 1
+                    one.sim_options.debug_first_iteration = True
+                    example = sim_casts.timeline_of(server.raid_sim(one, cancelled=self._cancel.is_set))
+                except Exception as exc:  # eine Zugabe - der Sim gilt ohne sie
+                    if self._cancel.is_set():
+                        raise
+                    log.info("Beispielkampf nicht aufgezeichnet: %s", exc)
 
         summary = results.summarize(result, built.request, template)
         rec = results.record(self.request, built, summary, self.iterations)
@@ -202,6 +220,7 @@ class SimRun:
             rec["warnings"].append(metrics_note)
 
         item = history.entry(rec, self.request, built, db, metrics, replay_of=self.replay_of, stats=stats,
+                             abilities=abilities, casts=example,
                              label=self.label if self.replay_of else "")
         if self.replay_of:
             history.add(self.request.key, item, self._history_path)
@@ -258,7 +277,7 @@ class SimOverview:
     """Was die Seite zeigt; gelesen im Thread des Laders."""
 
     def __init__(self, characters=None, store=None, error: str = "", runs=None, names=None, items=None,
-                 profiles=None):
+                 profiles=None, photos=None):
         self.characters = list(characters or [])
         self.store = dict(store or {})
         # 1.6.0: alle Profile je Charakter (core/sim/profiles.py).
@@ -270,6 +289,8 @@ class SimOverview:
         self.names = dict(names or {})
         # 1.5.0: Werte der Gegenstände (core/sim/items.py) für den Rechenweg je Platz.
         self.items = dict(items or {})
+        # 1.8.0: {Charakter: (Pfad des Fotos oder "", Hinweis)} - core/sim/portrait.py.
+        self.photos = dict(photos or {})
 
     def get(self, key: str):
         for c in self.characters:
@@ -291,10 +312,20 @@ def overview(wow_path, addon_path=None) -> SimOverview:
             names = inventory.load(wow_path).names
         except Exception:  # der Bestand ist eine Zugabe - ohne ihn englische Namen
             log.exception("Bestand für Gegenstandsnamen nicht lesbar")
+    from core.sim import portrait
     from core.sim import profiles as sim_profiles
 
+    photos = {}
+    for c in reqs.characters:
+        try:
+            note = portrait.update(c.key, c.photo, wow_path)
+            path = portrait.stored(c.key)
+            photos[c.key] = (str(path) if path else "", note)
+        except Exception:  # das Foto ist Schmuck - die Seite steht auch ohne
+            log.exception("Foto des Charakters nicht lesbar")
+
     return SimOverview(reqs.characters, store, reqs.error, runs=history.load(store), names=names,
-                       items=sim_items.load(), profiles=sim_profiles.load())
+                       items=sim_items.load(), profiles=sim_profiles.load(), photos=photos)
 
 
 def default_profile_name(request, template=None) -> str:
