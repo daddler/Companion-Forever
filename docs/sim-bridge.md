@@ -51,6 +51,12 @@ wertet nichts aus. WoW schreibt die Datei erst bei `/reload` und beim
 Abmelden. Eine Anfrage ist also frühestens nach dem nächsten Reload zu
 sehen; das ist so gewollt („Reload, dann Companion“).
 
+**Eine unvollständige Anfrage ersetzt nie eine vollständige** (ab Codex
+1.1.32.2, `SE.Complete`): beim Abmelden beantwortet der Client Ausrüstung und
+Talente offenbar nicht mehr. Bis 1.1.32.1 überschrieb das die gute Anfrage, und
+die Companion zeigte „unvollständig“. Abhilfe dort: einloggen, etwa 15
+Sekunden warten, `/reload`, dann „Neu einlesen“.
+
 ```lua
 WeintCodex_SavedData.sim = {
   ["Name-Realm"] = {
