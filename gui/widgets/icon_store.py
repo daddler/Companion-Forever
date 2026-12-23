@@ -10,6 +10,7 @@ malt `draw_icon` ein eigenes Zeichen.
 from __future__ import annotations
 
 import threading
+import time
 
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
@@ -17,6 +18,9 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from core.sim import icons
 from gui.theme import tokens
 from gui.theme.fonts import font
+
+
+PAUSE = 60.0      # Sekunden bis zum nächsten Versuch, wenn der Server nicht antwortet
 
 
 class IconStore(QObject):
@@ -31,7 +35,7 @@ class IconStore(QObject):
         self._wanted: list[str] = []
         self._lock = threading.Lock()
         self._thread = None
-        self._offline = False
+        self._pause_until = 0.0
         # Viele Symbole kommen kurz nacheinander: gesammelt neu zeichnen.
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -42,7 +46,7 @@ class IconStore(QObject):
     def set_enabled(self, on: bool):
         if on != self.enabled:
             self.enabled = on
-            self._offline = False
+            self._pause_until = 0.0
             self.changed.emit()
 
     def pixmap(self, name: str) -> QPixmap | None:
@@ -55,9 +59,9 @@ class IconStore(QObject):
             image = QPixmap(str(path))
             self._images[name] = None if image.isNull() else image
             return self._images[name]
-        if name not in self._images:
+        if name not in self._images and time.monotonic() >= self._pause_until:
             self._images[name] = None
-            if not self._offline and not icons.missing(name):
+            if not icons.missing(name):
                 self._request(name)
         return None
 
@@ -71,6 +75,7 @@ class IconStore(QObject):
     def _work(self):
         import httpx
 
+        name = ""
         try:
             with httpx.Client(timeout=8.0) as client:
                 while True:
@@ -81,9 +86,11 @@ class IconStore(QObject):
                         name = self._wanted.pop(0)
                     if icons.fetch(name, client) is not None:
                         self._arrived.emit()
-        except Exception:  # kein Netz - bis zum nächsten Start eigene Zeichen
+        except Exception:  # kein Netz: eigene Zeichen, nach der Pause fragt das nächste Zeichnen wieder
             with self._lock:
-                self._offline = True
+                self._pause_until = time.monotonic() + PAUSE
+                for missed in [name, *self._wanted]:
+                    self._images.pop(missed, None)
                 self._wanted.clear()
                 self._thread = None
 

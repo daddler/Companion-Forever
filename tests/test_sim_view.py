@@ -150,6 +150,40 @@ def test_icons_are_fetched_once_and_only_by_name(tmp_path):
     assert icons.fetch("weg", client, tmp_path) is None and icons.missing("weg", tmp_path)
 
 
+def test_a_network_hiccup_does_not_switch_the_icons_off(monkeypatch, tmp_path):
+
+    import httpx
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from gui.widgets import icon_store
+
+    asked = []
+
+    def broken(name, client, base=None):
+        asked.append(name)
+        raise httpx.ConnectError("weg")
+
+    monkeypatch.setattr(icons, "folder", lambda: tmp_path)
+    monkeypatch.setattr(icons, "fetch", broken)
+    store = icon_store.IconStore()
+
+    def settle():
+        thread = store._thread
+        if thread is not None:
+            thread.join(5)
+        app.processEvents()
+
+    assert store.pixmap("inv_helmet_05") is None
+    settle()
+    assert store.pixmap("inv_helmet_05") is None and asked == ["inv_helmet_05"], "in der Pause fragt niemand"
+    store._pause_until = 0.0
+    store.pixmap("inv_helmet_05")
+    settle()
+    assert asked == ["inv_helmet_05"] * 2, "danach wird wieder gefragt"
+
+
 # --------------------------------------------------
 # Foto
 # --------------------------------------------------
