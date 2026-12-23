@@ -144,7 +144,7 @@ Regeln, die beide Seiten einhalten müssen:
 - **Die Spezialisierung schreibt das Addon nicht.** wowsims braucht eine
   (Spec-Enum), der Client nennt sie nicht verlässlich. Die Companion
   leitet sie aus den Talentpunkten je Baum ab und zeigt sie dem Spieler
-  zur Bestätigung (Wildheit Katze/Bär, Heilig/Schatten-Priester u. a.
+  zur Bestätigung (Wilder Kampf Katze/Bär, Heilig/Schatten-Priester u. a.
   sind nicht allein aus den Punkten zu erkennen).
 - **Nur Stufe 60.** wowsims rechnet fest mit Stufe 60
   (`CharacterLevel = 60`). Unter 60 schreibt das Addon nichts Neues; eine

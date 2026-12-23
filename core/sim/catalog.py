@@ -37,8 +37,8 @@ SPEC_CLASS = {
 }
 
 SPEC_LABELS = {
-    "SpecBalanceDruid": "Gleichgewicht", "SpecFeralCatDruid": "Wildheit (Katze)",
-    "SpecFeralBearDruid": "Wildheit (Bär)", "SpecRestorationDruid": "Wiederherstellung",
+    "SpecBalanceDruid": "Gleichgewicht", "SpecFeralCatDruid": "Wilder Kampf (Katze)",
+    "SpecFeralBearDruid": "Wilder Kampf (Bär)", "SpecRestorationDruid": "Wiederherstellung",
     "SpecHunter": "Jäger", "SpecMage": "Magier", "SpecHolyPaladin": "Heilig",
     "SpecProtectionPaladin": "Schutz", "SpecRetributionPaladin": "Vergeltung",
     "SpecDpsPriest": "Schatten", "SpecHealerPriest": "Heiler", "SpecRogue": "Schurke",
