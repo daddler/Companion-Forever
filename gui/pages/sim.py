@@ -2026,6 +2026,29 @@ class SimPage(Page):
 
         self._gear_notes = notes
 
+    def _shows_worn(self, run: dict | None, req) -> bool:
+        """
+        Zeigt die Charakteransicht die angelegte Ausrüstung statt der des
+        Laufs? Ja, solange der neueste Lauf (oder der, der im Spiel steht)
+        gewählt ist: bis 1.8.1 stand dort nach einer neuen Bereitstellung
+        bis zum nächsten Sim das alte Teil, als wäre sie nicht angekommen.
+        Wer im Verlauf einen älteren Lauf wählt, sieht dessen Ausrüstung.
+        """
+
+        if req is None or not req.gear:
+            return False
+
+        if run is None:
+            return True
+
+        if run.get("replayOf"):
+            return False
+
+        newest = next((r for r in self._runs() if not r.get("replayOf")), None)
+
+        return (newest is not None and newest.get("id") == run.get("id")) \
+            or any(history.is_current(run, p) for p in self._profile_recs(req))
+
     def _fill_doll(self, run: dict | None, req):
         """Die Charakteransicht: Plätze ringsum, Werte in der Mitte."""
 
@@ -2034,9 +2057,20 @@ class SimPage(Page):
 
         rows = run.get("gearRows") if run else None
 
-        if rows is None and req is not None:
-            # Noch kein Lauf: die angelegte Ausrüstung aus der Anfrage.
-            rows = history.gear_rows(req.gear, None, req.items)
+        worn = self._shows_worn(run, req)
+
+        changed = {}
+
+        if worn and (run is None or service.stale(req, run)):
+
+            # Noch kein Lauf, oder seitdem umgezogen: die Ausrüstung aus der Anfrage.
+            rows = history.worn_rows(req, run)
+
+            if run is not None:
+                record = run if run.get("gearStrings") else self.data.store.get(req.key)
+                changed = {c["slot"]: c for c in sim_change.gear_changes(req, record, run, self.data.names)}
+
+        self._worn_state = {"worn": worn, "changed": len(changed)}
 
         ep = (run or {}).get("ep") or {}
 
@@ -2129,9 +2163,31 @@ class SimPage(Page):
                 if d["enchant"]:
                     tip.append("Die Verzauberung ist im Wert nicht mitgerechnet.")
 
+            if row.get("notLoaded"):
+                info["caption"] += " · nicht geladen"
+                tip.append("")
+                tip.append("Diesen Platz hatte das Spiel beim Bereitlegen noch nicht geladen - "
+                           "gezeigt ist der Stand des letzten Sims.")
+
+            change = changed.pop(slot, None)
+
+            if change:
+                info["caption"] += " · neu" if change["kind"] == "item" else " · geändert"
+                info["captionColor"] = tokens.STATE_TEXT["ok"]
+                tip.append("")
+                tip.append("Seit dem letzten Sim " + (
+                    f"gewechselt. Vorher: {change['before'] or 'leer'}." if change["kind"] == "item"
+                    else "geändert: andere Verzauberung oder Zufallswerte."))
+
             info["tip"] = "\n".join(tip)
 
             slots[slot] = info
+
+        for slot, change in changed.items():          # abgelegt: der Platz ist jetzt leer
+            slots.setdefault(slot, {
+                "caption": f"{change['label']} · abgelegt", "captionColor": tokens.STATE_TEXT["ok"],
+                "tip": f"Im letzten Sim: {change['before']}.",
+            })
 
         # Balken: Wert des Teils im Verhältnis zum stärksten.
         top = max((i["worth"] for i in slots.values() if i.get("worth")), default=0)
@@ -2458,6 +2514,16 @@ class SimPage(Page):
         # Name, Stufe, Talente und Schaden stehen seit 1.8.0 im Kopf der Seite.
         center = {"class": cls_name, "title": "Werte", "lines": []}
 
+        state = getattr(self, "_worn_state", None) or {}
+
+        if state.get("worn") and req is not None and req.updated:
+            center["lines"].append("Angelegt, Stand aus dem Spiel: "
+                                   + time.strftime("%d.%m. %H:%M", time.localtime(req.updated)))
+        elif run and not state.get("worn"):
+            center["lines"].append("Ausrüstung dieses Laufs vom "
+                                   + time.strftime("%d.%m. %H:%M", time.localtime(run.get("at") or 0))
+                                   + " – nicht die angelegte.")
+
         if run:
 
             if total is not None:
@@ -2500,6 +2566,9 @@ class SimPage(Page):
             foreign = any(not sim_names.set_known(x) for x in stats["sets"])
             foot.append("Setboni: " + ", ".join(sim_names.set_labels(stats["sets"]))
                         + (" (teils Namen aus wowsims)" if foreign else ""))
+
+        if state.get("changed") and stats:
+            foot.append("Die Werte stammen vom letzten Sim, also noch mit der Ausrüstung davor.")
 
         if run and not stats:
             foot.append("Werte des Charakters: für diesen Lauf nicht gerechnet (vor Companion 1.5.0).")

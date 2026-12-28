@@ -118,6 +118,7 @@ class SlotTile(QFrame):
         self.name.setText(info.get("name") or "leer")
         self.name.set_color(info.get("text") or info.get("color")
                             or (tokens.TEXT["faint"] if empty else tokens.TEXT["primary"]))
+        self.caption.set_color(info.get("captionColor") or tokens.TEXT["faint"])
         self.sub.setText(info.get("sub", ""))
         self.sub.set_color(info.get("subColor") or tokens.TEXT["muted"])
         self.value.setText(info.get("value", ""))
@@ -317,7 +318,7 @@ class PaperDoll(QWidget):
 
     def set_data(self, slots: dict, center: dict):
         """
-        slots: {Platz: {"caption", "name", "color", "text", "icon", "sub", "subColor", "value", "share", "tip"}}
+        slots: {Platz: {"caption", "name", "color", "text", "captionColor", "icon", "sub", "subColor", "value", "share", "tip"}}
         center: {"class", "title", "subtitle", "lines", "stats": [(Gruppe, [(Name, ohne, mit)])],
                  "foot", "photo": QImage|None, "hint"}
         """

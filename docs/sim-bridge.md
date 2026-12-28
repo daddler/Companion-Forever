@@ -577,7 +577,13 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    liefert die Companion nicht aus: `resources/wowsims/names_de.json`
    nennt nur ihre Namen, das Bild kommt beim ersten Bedarf von Blizzards
    Bilderserver (`core/sim/icons.py`, abschaltbar) und wird gemerkt; ohne
-   Bild steht der Anfangsbuchstabe.
+   Bild steht der Anfangsbuchstabe. Den Symbolnamen nennt wowsims, wo
+   nicht (neue Gegenstände) die Tabellen des Clients (1.8.2).
+   **Welche Ausrüstung** (1.8.2): beim neuesten Lauf und beim Lauf, der im
+   Spiel steht, die *bereitgelegte* aus der Anfrage (`history.worn_rows`),
+   Gewechseltes mit „neu“; Werte und Schaden bleiben die des Laufs, und die
+   Seite sagt das. Nur ein im Verlauf gewählter älterer Lauf zeigt seine
+   eigene Ausrüstung. `unknown`-Plätze zeigen „nicht geladen“, nie „leer“.
    Die Werte rechnet wowsims (`/computeStats`, gemerkt als
    `stats` im Verlauf): „ohne Buffs“ = nach Ausrüstung und Talenten,
    „im Kampf“ = mit Buffs und Verbrauchsgütern des gewählten Kampfs;

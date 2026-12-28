@@ -414,3 +414,85 @@ def test_page_fits_the_smallest_window(page):
         content = page.views.parentWidget()
         assert content.minimumSizeHint().width() <= room, view
     page.hide()
+
+
+# --------------------------------------------------
+# 1.8.2: die angelegte Ausrüstung steht sofort da, nicht erst nach dem nächsten Sim
+# --------------------------------------------------
+
+HEAD_OLD, HEAD_NEW = "item:280019:0:0:0:0:0:0:0:60", "item:16677:0:0:0:0:0:0:0:60"
+NECK, FEET = "item:19377:0:0:0:0:0:0:0:60", "item:280017:0:0:0:0:0:0:0:60"
+
+
+def _geared(at, dps, fingerprint="x", **strings):
+
+    names = {HEAD_OLD: "Dinokragenhelm", NECK: "Sonnenprismaanhänger", FEET: "Achtklauenkettenstiefel"}
+    return _run(at, dps, fingerprint=fingerprint, gearStrings=strings, gearRows=[
+        {"slot": s, "id": int(t.split(":")[1]), "item": t, "known": True, "name": "English", "ilvl": 63,
+         "game": {"name": names.get(t, "?"), "quality": 3}} for s, t in strings.items()])
+
+
+def test_worn_gear_shows_before_the_next_sim(page):
+
+    run = _geared(2000, 599.5, HeadSlot=HEAD_OLD, NeckSlot=NECK, FeetSlot=FEET)
+    older = _geared(1000, 590.0, "y", HeadSlot=HEAD_OLD)
+
+    _show(page, [run, older], version=1, updated=3000, fingerprint="neu", talents={1: 1},
+          gear={"HeadSlot": HEAD_NEW, "NeckSlot": NECK},
+          items={"HeadSlot": {"name": "Bestienjägerkappe", "quality": 3, "ilvl": 63}})
+
+    head, neck, feet = (page.doll.tiles[s] for s in ("HeadSlot", "NeckSlot", "FeetSlot"))
+    assert head.name.text() == "Bestienjägerkappe" and head.caption.text() == "Kopf · neu"
+    assert "Vorher: Dinokragenhelm" in head.toolTip()
+    assert neck.name.text() == "Sonnenprismaanhänger" and neck.caption.text() == "Hals"
+    assert neck.sub.text().startswith("Stufe 63")                # was wowsims dazu sagte, bleibt
+    assert feet.name.text() == "leer" and feet.caption.text() == "Füße · abgelegt"
+    assert "Stand aus dem Spiel" in page.doll.lines.text()
+
+    # Die Liste unter „Details“ und ein älterer Lauf bleiben bei dem, womit gerechnet wurde.
+    assert page.gear.topLevelItem(0).text(1) == "Dinokragenhelm"
+    page.runs.setCurrentItem(page.runs.topLevelItem(1))
+    assert head.name.text() == "Dinokragenhelm" and head.caption.text() == "Kopf"
+    assert "nicht die angelegte" in page.doll.lines.text()
+
+
+def test_a_slot_the_client_had_not_loaded_is_not_empty(page):
+
+    run = _geared(2000, 599.5, HeadSlot=HEAD_OLD, NeckSlot=NECK)
+    _show(page, [run], version=1, updated=3000, fingerprint="neu", talents={1: 1},
+          gear={"NeckSlot": NECK}, unknown=["HeadSlot"])
+
+    head = page.doll.tiles["HeadSlot"]
+    assert head.name.text() == "Dinokragenhelm" and head.caption.text() == "Kopf · nicht geladen"
+
+
+def test_items_without_a_wowsims_icon_take_the_one_of_the_client():
+
+    assert names.item_icon(280019) == "inv_helmet_56" and names.item_icon(280017) == "inv_boots_fabric_01"
+
+
+def test_reading_again_while_reading_is_not_lost(page, monkeypatch):
+
+    import threading
+    import time
+    import types
+
+    from gui.controllers import saved_loader
+
+    monkeypatch.setattr(saved_loader, "_files_stamp", lambda path: ("gleich",))
+    gate, calls = threading.Event(), []
+
+    def load(wow_path, addon_path):
+        calls.append(1)
+        gate.wait(5)
+        return types.SimpleNamespace(error="")
+
+    loader = saved_loader.SavedDataLoader(page.manager, load, lambda: types.SimpleNamespace(error=""), "Test")
+    loader.request()
+    loader.request(force=True)                   # „Neu einlesen“ während des Lesens
+    gate.set()
+    end = time.time() + 5
+    while len(calls) < 2 and time.time() < end:
+        page._app.processEvents()
+        time.sleep(0.01)
+    assert len(calls) == 2

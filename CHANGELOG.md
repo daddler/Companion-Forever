@@ -2,6 +2,25 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.8.2
+
+**Behoben: Neu angelegte Teile stehen auf der Seite *Sim* sofort da.** Der
+Reiter „Charakter“ zeigte bis zum nächsten Sim die Ausrüstung, mit der zuletzt
+gerechnet wurde. Ein neuer Helm sah dadurch aus, als wäre er nicht angekommen.
+Jetzt steht dort, was du im Spiel bereitgelegt hast, spätestens zehn Sekunden
+nach dem Neuladen. Gewechselte Teile tragen „neu“, der Tooltip nennt das
+vorige, und darunter steht, von wann der Stand aus dem Spiel ist. Schaden und
+Werte bleiben die des letzten Sims, bis du neu rechnest. Wählst du im Verlauf
+einen älteren Lauf, siehst du weiter dessen Ausrüstung.
+
+**Behoben: Fehlende Symbole.** Für fast 1.500 Gegenstände, meist neue aus
+Forever, stand nur ein Buchstabe. Die Namen dieser Symbole liest die Companion
+jetzt aus den Daten des Spiels. Für einen Teil der ganz neuen hat Blizzard noch
+kein Bild auf dem Bilderserver, dort bleibt der Buchstabe.
+
+**Behoben: „Neu einlesen“ geht nicht mehr verloren**, wenn die Companion gerade
+schon liest.
+
 ## 1.8.1
 
 **Behoben: Die neue Sim-Seite zeigt bei Heilern die Heilung.** Bei

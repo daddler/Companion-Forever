@@ -9,7 +9,8 @@ Woher die Angaben kommen:
   wago.tools. Nichts ist übersetzt; fehlt ein Name, fehlt er hier, und die
   Seite zeigt den englischen von wowsims.
 - **Symbolnamen** ("inv_helmet_05"): aus der Datenbank von
-  wowsims/forever (MIT). Die Bilder selbst sind Material von Blizzard und
+  wowsims/forever (MIT); nennt sie keinen, aus den Tabellen des Clients
+  (Item, ItemAppearance, ManifestInterfaceData). Die Bilder selbst sind Material von Blizzard und
   liegen nicht bei - siehe core/sim/icons.py.
 
     python scripts/import_client_names.py <Ordner> [--build 1.60.1.71619] [--extra nummern.txt]
@@ -30,6 +31,8 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "resources" / "wowsims" / "names_de.json"
 TABLES = ("SpellName", "ItemSparse", "SpellItemEnchantment", "ItemSet")
+# Für Symbole, die wowsims nicht nennt (1.8.2): Gegenstand -> Aussehen -> Bilddatei.
+ICON_TABLES = ("Item", "ItemAppearance", "ItemModifiedAppearance", "ManifestInterfaceData")
 
 
 def table(folder: Path, name: str, build: str) -> list[dict]:
@@ -42,6 +45,28 @@ def table(folder: Path, name: str, build: str) -> list[dict]:
     csv.field_size_limit(10**7)
     with path.open(encoding="utf-8", newline="") as fh:
         return list(csv.DictReader(fh))
+
+
+def client_icons(rows: dict) -> dict[int, str]:
+    """Gegenstand -> Symbolname aus den Tabellen des Clients (nur Namen, keine Bilder)."""
+
+    files = {r["ID"]: r["FileName"].rsplit(".", 1)[0].lower() for r in rows["ManifestInterfaceData"]
+             if "\\icons" in r["FilePath"].lower()}
+    looks = {r["ID"]: r["DefaultIconFileDataID"] for r in rows["ItemAppearance"]}
+    look_of: dict[str, str] = {}
+    for r in sorted(rows["ItemModifiedAppearance"],
+                    key=lambda r: (int(r["ItemAppearanceModifierID"]), int(r["OrderIndex"]))):
+        look_of.setdefault(r["ItemID"], r["ItemAppearanceID"])
+    out = {}
+    for r in rows["Item"]:
+        number = r["IconFileDataID"]
+        if number == "0":
+            number = looks.get(look_of.get(r["ID"], ""), "0")
+        # Auf dem Bilderserver stehen Bindestriche, wo der Client Leerzeichen führt.
+        name = files.get(number, "").replace(" ", "-")
+        if name:
+            out[int(r["ID"])] = name
+    return out
 
 
 def spell_numbers(node, inside: bool = False) -> set[int]:
@@ -70,7 +95,8 @@ def main() -> int:
 
     main_db = json.loads((args.folder / "db.json").read_text(encoding="utf-8"))
     left = json.loads((args.folder / "leftover_db.json").read_text(encoding="utf-8"))
-    rows = {name: table(args.folder, name, args.build) for name in TABLES}
+    rows = {name: table(args.folder, name, args.build) for name in TABLES + ICON_TABLES}
+    client = client_icons(rows)
 
     spell_de = {int(r["ID"]): r["Name_lang"] for r in rows["SpellName"] if r["Name_lang"]}
     item_de = {int(r["ID"]): r["Display_lang"] for r in rows["ItemSparse"] if r["Display_lang"]}
@@ -99,6 +125,9 @@ def main() -> int:
             if it.get("setName") and set_de.get(it.get("setId")):
                 sets[it["setName"]] = set_de[it["setId"]]
 
+    for number, entry in items.items():
+        entry[1] = entry[1] or client.get(number, "")          # wowsims geht vor
+
     enchants = {}
     for e in left.get("enchants", []) + main_db.get("enchants", []):
         if enchant_de.get(e["effectId"]):
@@ -106,7 +135,7 @@ def main() -> int:
 
     data = {
         "source": {"names": f"Forever-Client {args.build}, deutsche Fassung (über wago.tools)",
-                   "icons": "Symbolnamen aus wowsims/forever (MIT)"},
+                   "icons": "Symbolnamen aus wowsims/forever (MIT), sonst aus dem Forever-Client"},
         "spells": {str(k): v for k, v in sorted(spells.items()) if any(v)},
         "items": {str(k): v for k, v in sorted(items.items()) if any(v)},
         "enchants": {str(k): v for k, v in sorted(enchants.items())},

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from gui.controllers.inventory_loader import _files_stamp
 
@@ -43,11 +43,19 @@ class SavedDataLoader(QObject):
 
         self._running = False
 
+        # Kam während des Lesens eine weitere Bitte (True: erzwungen)?
+        self._again: bool | None = None
+
         self._done.connect(self._on_done)
 
     def request(self, force: bool = False):
 
         if self._running:
+
+            # 1.8.2: nicht fallen lassen - „Neu einlesen“ während eines
+            # laufenden Lesens tat vorher nichts.
+            self._again = bool(self._again or force)
+
             return
 
         self._running = True
@@ -91,6 +99,12 @@ class SavedDataLoader(QObject):
         self._running = False
 
         self.busy.emit(False)
+
+        again, self._again = self._again, None
+
+        if again is not None:
+            # Erst dieses Ergebnis übernehmen (unten), dann noch einmal lesen.
+            QTimer.singleShot(0, lambda: self.request(force=again))
 
         if result is None:
             return

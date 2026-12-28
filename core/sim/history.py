@@ -108,6 +108,29 @@ def gear_rows(gear: dict, db, game: dict | None = None) -> list[dict]:
     return rows
 
 
+def worn_rows(request, run: dict | None) -> list[dict]:
+    """
+    Die Ausrüstung, die das Spiel zuletzt bereitgelegt hat, als Zeilen
+    (1.8.2). Was wowsims über ein unverändertes Teil gesagt hat, kommt aus
+    dem Lauf; über ein neues weiß bis zum nächsten Sim nur das Spiel etwas
+    (`known: None`). Plätze, deren Gegenstand der Client noch nicht geladen
+    hatte (`request.unknown`), zeigen den Stand des Laufs mit `notLoaded` -
+    nicht geladen ist nicht leer.
+    """
+
+    rows = gear_rows(request.gear, None, getattr(request, "items", None))
+    was = {row["item"]: row for row in (run or {}).get("gearRows") or [] if row.get("item")}
+    for row in rows:
+        for key, value in (was.get(row["item"]) or {}).items():
+            if key != "slot" and row.get(key) is None:
+                row[key] = value
+    have = {row["slot"] for row in rows}
+    for row in (run or {}).get("gearRows") or []:
+        if row.get("slot") in (getattr(request, "unknown", None) or []) and row["slot"] not in have:
+            rows.append(dict(row, notLoaded=True))
+    return rows
+
+
 def metrics_of(result, iterations: int, template) -> dict:
     """
     RaidSimResult -> {"dps": {"avg", "se"}, ...} für den Spieler (Platz 1
