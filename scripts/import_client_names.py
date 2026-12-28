@@ -32,7 +32,7 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "resources" / "wowsims" / "names_de.json"
 TABLES = ("SpellName", "ItemSparse", "SpellItemEnchantment", "ItemSet")
 # Für Symbole, die wowsims nicht nennt (1.8.2): Gegenstand -> Aussehen -> Bilddatei.
-ICON_TABLES = ("Item", "ItemAppearance", "ItemModifiedAppearance", "ManifestInterfaceData")
+ICON_TABLES = ("SpellMisc", "Item", "ItemAppearance", "ItemModifiedAppearance", "ManifestInterfaceData")
 
 
 def table(folder: Path, name: str, build: str) -> list[dict]:
@@ -67,6 +67,15 @@ def client_icons(rows: dict) -> dict[int, str]:
         if name:
             out[int(r["ID"])] = name
     return out
+
+
+def spell_icons(rows: dict) -> dict[int, str]:
+    """Zauber -> Symbolname aus den Tabellen des Clients (1.9.0)."""
+
+    files = {r["ID"]: r["FileName"].rsplit(".", 1)[0].lower().replace(" ", "-")
+             for r in rows["ManifestInterfaceData"] if "\\icons" in r["FilePath"].lower()}
+    return {int(r["SpellID"]): files[r["SpellIconFileDataID"]] for r in rows["SpellMisc"]
+            if r["SpellIconFileDataID"] in files}
 
 
 def spell_numbers(node, inside: bool = False) -> set[int]:
@@ -113,6 +122,16 @@ def main() -> int:
     if args.extra:
         for line in args.extra.read_text().split():
             spells.setdefault(int(line), [spell_de.get(int(line), ""), ""])
+
+    # Buffs und Debuffs der Sim-Einstellungen (options.json, scripts/import_wowsims.py).
+    options = OUT.with_name("options.json")
+    if options.exists():
+        for buff in json.loads(options.read_text(encoding="utf-8"))["buffs"]:
+            for number in buff["spells"]:
+                spells.setdefault(number, [spell_de.get(number, ""), ""])
+    spell_client = spell_icons(rows)
+    for number, entry in spells.items():
+        entry[1] = entry[1] or spell_client.get(number, "")          # wowsims geht vor
 
     items: dict[int, list] = {}
     sets: dict[str, str] = {}

@@ -360,7 +360,7 @@ def test_page_shows_abilities_and_the_example_fight(page):
     for view in range(page.views.count()):
         page.view_switch.setValue(view)
         page.grab()                       # jede Ansicht zeichnet ohne Ausnahme
-    assert page.views.currentIndex() == sim.HISTORY
+    assert page.views.currentIndex() == sim.ENCHANTS
 
 
 def test_hero_says_not_measurable_below_two_standard_errors(page):
@@ -407,7 +407,7 @@ def test_page_fits_the_smallest_window(page):
     room = tokens.WINDOW_MIN[0] - tokens.NAV_WIDTH_EXPANDED - 2 * 32
     page.resize(tokens.WINDOW_MIN[0] - tokens.NAV_WIDTH_EXPANDED, 640)
     page.show()
-    for view in (0, 1, 3, 4, 5, 6):          # Talente (2) brauchen mehr und rollen waagerecht
+    for view in (0, 1, 3, 4, 5, 6, 7):          # Talente (2) brauchen mehr und rollen waagerecht
         page.view_switch.setValue(view)
         for _ in range(4):
             page._app.processEvents()

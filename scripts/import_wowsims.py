@@ -11,6 +11,8 @@ Schreibt:
   Ausrüstung (aus den Testkonfigurationen von wowsims, siehe README)
 * resources/wowsims/talents.json   - definitionId je Talent je Baum, in
   der Reihenfolge der Proto-Felder (geprüft gegen talent_spell_id)
+* resources/wowsims/options.json   - 1.9.0: welche Buffs und Debuffs wowsims kennt
+  (Feld, Zauber, Kategorie) und wie weit es jede Spec unterstützt
 * resources/wowsims/LICENSE        - die MIT-Lizenz von wowsims
 * core/sim/pb/*_pb2.py             - Protobuf-Klassen (relative Importe)
 
@@ -153,6 +155,57 @@ def ratios(wowsims: Path) -> dict:
     return found
 
 
+def support(wowsims: Path) -> dict:
+    """
+    Wie weit wowsims jede Spec unterstützt (`LaunchStatus`): "gearplanner"
+    heißt dort "keine Simulation". Die Companion leitet daraus ihre
+    Hinweise ab - holt wowsims eine Spec nach, verschwindet der Hinweis
+    mit dem nächsten Import von selbst.
+    """
+
+    found = {}
+    for path in sorted((wowsims / "ui" / "sim" / "player" / "specs").glob("*.ts")):
+        text = path.read_text(encoding="utf-8")
+        for block in re.split(r"^export class ", text, flags=re.M)[1:]:
+            spec = re.search(r"static specID = Spec\.(Spec\w+)", block)
+            status = re.search(r"status:\s*LaunchStatus\.(\w+)", block)
+            if spec and status:
+                found[spec.group(1)] = status.group(1).lower()
+    if len(found) < 10:
+        sys.exit("Stand der Specs (LaunchStatus) nicht gelesen - Aufbau von wowsims prüfen")
+    return found
+
+
+def camel(name: str) -> str:
+    head, *rest = name.split("_")
+    return head + "".join(part.capitalize() for part in rest)
+
+
+def buffs(wowsims: Path) -> list:
+    """Jedes Buff-Feld von wowsims mit seinen Zaubern (tools/database/buffmanifest/buffs.go)."""
+
+    text = (wowsims / "tools" / "database" / "buffmanifest" / "buffs.go").read_text(encoding="utf-8")
+    scopes = {"Raid": "raid", "Party": "party", "Individual": "player", "Debuffs": "debuff"}
+    pieces = re.split(r"^var (\w+) = \[\]BuffSpec\{", text, flags=re.M)
+    out = []
+    for name, body in zip(pieces[1::2], pieces[2::2]):
+        for block in re.split(r"\n\t\{\n", body)[1:]:
+            def value(key):
+                hit = re.search(rf'^\t\t{key}:\s*"?([^",\n]+)', block, re.M)
+                return hit.group(1) if hit else None
+
+            field, kind = value("Field"), value("Kind")
+            if name not in scopes or not field or kind == "KindFlag":
+                continue
+            # Zuerst, was der Spieler wirkt oder im Tooltip sieht, dann die Aura.
+            spells = [int(value(k)) for k in ("TooltipID", "CastID", "SpellID") if value(k)]
+            out.append({"key": f"{scopes[name]}.{camel(field)}", "spells": list(dict.fromkeys(spells)),
+                        "category": value("Category") or "", "label": value("Label") or ""})
+    if len(out) < 60:
+        sys.exit(f"Nur {len(out)} Buffs gelesen - Aufbau von buffs.go prüfen")
+    return out
+
+
 def templates(folder: Path, spec_ratios: dict) -> list:
     out = []
     for path in sorted(folder.glob("*.json")):
@@ -197,10 +250,18 @@ def main():
 
     (OUT / "talents.json").write_text(json.dumps({"source": commit, "classes": tal}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (OUT / "templates.json").write_text(json.dumps({"source": commit, "templates": tpl}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    state, listed = support(args.wowsims), buffs(args.wowsims)
+    (OUT / "options.json").write_text(json.dumps({"source": commit, "specs": state, "buffs": listed},
+                                                 ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     shutil.copy(args.wowsims / "LICENSE", OUT / "LICENSE")
 
     specs = sorted({t["spec"] for t in tpl})
     print(f"{len(tpl)} Vorlagen, {len(specs)} Specs, Stand {commit}: {', '.join(specs)}")
+    print(f"{len(listed)} Buffs; Stand der Specs: " + ", ".join(f"{k[4:]}={v}" for k, v in state.items()))
+    for spec in sorted(set(state) - set(specs)):
+        if state[spec] not in ("gearplanner", "unlaunched"):
+            print(f"  ACHTUNG {spec}: wowsims kann sie jetzt ({state[spec]}), es fehlt aber eine Vorlage - "
+                  "scripts/wowsims/run_templates.sh um diese Spec ergänzen")
 
 
 if __name__ == "__main__":

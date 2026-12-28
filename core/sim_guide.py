@@ -73,6 +73,23 @@ def _q(question: str, text: str) -> GuideRow:
     return GuideRow(text, question=question)
 
 
+def text_of(row: GuideRow) -> str:
+    """
+    Der Text einer Zeile mit dem, was der geladene Stand von wowsims kann.
+
+    Welche Skillung keinen Sim hat, steht nie fest im Text (Wunsch: „das
+    muss intelligent sein“): core/sim/catalog.py liest es aus den Vorlagen.
+    """
+
+    if "{ohne_sim}" not in row.text:
+        return row.text
+    from core.sim import catalog
+
+    names = catalog.without_sim()
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " und " + names[-1] if names else ""
+    return row.text.replace("{ohne_sim}", f" Noch keinen Sim gibt es für {listed}." if listed else "")
+
+
 STEPS: tuple[GuideStep, ...] = (
 
     GuideStep(
@@ -83,8 +100,7 @@ STEPS: tuple[GuideStep, ...] = (
             R("Im Spiel legst du deinen Charakter bereit.", 1),
             R("Hier in der Companion startest du den Sim.", 2),
             R("Zurück im Spiel steht an jedem Teil, ob es besser ist als dein angelegtes.", 3),
-            R("Tanks bekommen Bedrohung und Überleben, Heiler ihre Heilung. Für Wiederherstellung "
-              "(Druide, Schamane) gibt es noch keinen Sim."),
+            R("Tanks bekommen Bedrohung und Überleben, Heiler ihre Heilung.{ohne_sim}"),
         ),
         "kreislauf",
     ),
@@ -107,7 +123,7 @@ STEPS: tuple[GuideStep, ...] = (
         "rechnen", "2 · Rechnen", "Schritt 2: Den Sim starten",
         (
             R("**Vorlage:** „Automatisch“ nimmt die, die deinen Talenten am nächsten kommt.", 1),
-            R("**Kampf:** Schlachtzug, allein oder ein eigener, zum Beispiel für Dungeons.", 2),
+            R("**Kampf:** Schlachtzug, ein bestimmter Boss, Dungeon, allein oder ein eigener. „Kampf anpassen“ zeigt Gruppe und Buffs.", 2),
             R("**Durchläufe:** 5.000 reichen meistens. Mehr ist genauer und dauert länger.", 3),
             R("**Sim starten.** Beim ersten Mal lädt die Companion dafür das Rechenprogramm "
               "wowsims herunter.", 4),
@@ -179,6 +195,9 @@ STEPS: tuple[GuideStep, ...] = (
               "*Sim* in der Navigation."),
             R("**Zwei Skillungen?** Speichere unter *Einstellungen* für jede ein eigenes Profil. Im "
               "Spiel gilt immer das, das zu deinen gelernten Talenten passt."),
+            R("**Bosse:** Ein Sim für Onyxia oder einen gespeicherten Kampf bekommt ein eigenes Profil. "
+              "Bei gleichen Talenten gilt im Spiel das zuletzt gerechnete."),
+            R("**Verzauberungen:** Der Reiter „Verzauberungen“ misst, welche dir am meisten bringt."),
             R("**Jäger:** Auch ein anderes Tier, andere Munition oder ein anderer Köcher ändern das "
               "Ergebnis."),
         ),

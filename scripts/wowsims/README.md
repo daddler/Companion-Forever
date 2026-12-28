@@ -9,6 +9,7 @@ aus demselben wowsims-Stand, die hier erzeugt werden. Vertrag:
 |---|---|
 | `resources/wowsims/templates.json` | je Spec und Build eine `StatWeightsRequest` als protojson **ohne Ausrüstung**: Rotation, Buffs, Verbrauchsgüter, Encounter, zu gewichtende Werte. Varianten `raid`, `solo` und bei Tanks `tank` (Heilmodell aus `ui/specs/paladin/protection/defaults.siml`). |
 | `resources/wowsims/talents.json` | je Klasse drei Bäume, je Talent `definitionId` in der Reihenfolge der Proto-Felder: daraus wird der Talentstring. |
+| `resources/wowsims/options.json` | was wowsims je Spec kann (`LaunchStatus`) und welche Zauber hinter jedem Buff stehen – für Hinweise und Einstellungen der Seite „Sim“. |
 | `core/sim/pb/*_pb2.py` | die Protobuf-Klassen von `proto/*.proto` (Server spricht nur Protobuf). |
 
 Die Vorlagen stammen aus den **Testkonfigurationen** von wowsims
@@ -34,5 +35,7 @@ und Encounter sind die von wowsims.
    (braucht `grpcio-tools` für die Protobuf-Klassen; die Fassung von
    `protobuf` in `requirements.txt` muss zur Fassung passen, die
    `grpcio-tools` erzeugt – der Import sagt, welche das ist).
+5. Danach `scripts/import_client_names.py`: neue Vorlagen und Buffs bringen
+   neue Zauber und Gegenstände mit, deren deutsche Namen sonst fehlen.
 
 Diese Hilfsdateien gelangen **nie** zurück zu wowsims; sie lesen nur aus.

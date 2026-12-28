@@ -122,15 +122,24 @@ def for_request(data: dict, store: dict, key: str, request) -> dict | None:
     return rec if isinstance(rec, dict) else None
 
 
-def suggest(data: dict, store: dict, key: str, request, base: str) -> str:
+def suggest(data: dict, store: dict, key: str, request, base: str, fight=None) -> str:
     """
     Name für den nächsten Sim: das Profil mit denselben Talenten (es wird
     ersetzt), sonst `base` (der Hauptbaum), bei Gleichnamigem mit anderen
     Talenten durchnummeriert - nie still ein anderes Profil überschreiben.
+
+    1.9.0: `fight` ist der eingestellte Kampf. Ein Sim für einen Boss, einen
+    Dungeon oder einen gespeicherten Kampf bekommt sein eigenes Profil
+    ("Schutz – Onyxia") und ersetzt nie den üblichen.
     """
 
+    from core.sim import fight as sim_fight
+
+    special = sim_fight.special_of(fight) if fight is not None else ""
     tfp = getattr(request, "tfp", "") or ""
-    hits = matching(data, store, key, tfp)
+    hits = [r for r in matching(data, store, key, tfp) if sim_fight.special_of(r.get("fight")) == special]
+    if special:
+        base = clean_name(f"{clean_name(base) or 'Sim'} – {special}")
     if hits:
         return name_of(hits[0])
     names = [name_of(r) for r in of(data, store, key)]

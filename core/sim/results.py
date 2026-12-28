@@ -177,7 +177,8 @@ def record(req, built, summary: dict, iterations: int) -> dict:
 
     custom = built.fight is not None
     fight = built.fight if custom else sim_fight.defaults_of(t)
-    kind = "eigener Kampf" if custom else ("allein" if t.variant == "solo" else "Schlachtzug")
+    kind = sim_fight.title_of(fight) if custom \
+        else ("allein" if t.variant == "solo" else "Schlachtzug")
     return {
         "fingerprint": req.fingerprint,
         # 1.6.0: Talentabdruck des Addons - Codex wählt damit das Profil.
@@ -258,6 +259,7 @@ def render(results: dict, written_at: int | None = None, items: dict | None = No
     Klasse mit Ergebnis tragen kann.
     """
 
+    from core.sim import catalog
     from core.sim.items import CLASS_IDS
     from core.sim.wowsims import WOWSIMS_VERSION
 
@@ -267,6 +269,9 @@ def render(results: dict, written_at: int | None = None, items: dict | None = No
         "wowsims": WOWSIMS_VERSION,
         "writtenAt": int(written_at if written_at is not None else time.time()),
         "results": {k: _for_addon(v) for k, v in sorted(results.items())},
+        # 1.9.0: welche Skillung dieser wowsims-Stand rechnen kann - Codex
+        # (ab 1.1.40.0) sagt es, bevor jemand umsonst bereitlegt.
+        "support": catalog.support_table(),
     }
     #
     # 1.6.0: alle Profile je Charakter - nur, wo es mehr als das eine gibt,

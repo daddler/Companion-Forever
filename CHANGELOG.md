@@ -17,6 +17,39 @@ Seite *Sim* oben rechts unter „So geht's“ und unter *Einstellungen → Allge
 Die letzte Seite hilft weiter, wenn etwas nicht klappt. WeintCodex zeigt ab
 1.1.40.0 dieselbe Anleitung im Spiel.
 
+**Neu: Schlachtzugbosse zur Wahl.** Stelle den Sim auf Onyxias Hort, Barrow
+Deeps oder Hyjal Summit und wähle einen Boss oder alle. Die Kampfdauer stammt
+aus über 11.000 Siegen in öffentlichen Berichten, bei Onyxia sind das gut neun
+Minuten statt drei. Onyxia und Umbrinoth bildet wowsims mit ihren Fähigkeiten
+nach. Das zählt für Tanks: Bei Onyxia rechnet der Sim dann Feuerwiderstand mit
+und sagt dir, was er bringt. Allen anderen bringt er im Sim nichts, denn
+Feuerwiderstand macht keinen Schaden.
+
+**Neu: Gruppe, Buffs und Verbrauchsgüter einzeln.** „Kampf anpassen“ zeigt,
+wer dabei ist. Ein Klick auf eine Klasse schaltet ein, was sie dir mitbringt,
+danach lässt sich jeder Buff und jeder Debuff einzeln ändern. Dazu Fläschchen,
+Elixiere, Essen, Tränke und Öle. „Dungeon“ beginnt nur mit deiner eigenen
+Klasse und einem kurzen Kampf, so wie Dungeonbosse wirklich fallen.
+
+**Neu: Kämpfe speichern.** „Speichern unter …“ merkt sich deine Einstellungen
+unter eigenem Namen, je Charakter. Ein Sim für einen Boss, einen Dungeon oder
+einen gespeicherten Kampf bekommt sein eigenes Profil und ersetzt deinen
+üblichen nicht.
+
+**Neu: Welche Verzauberung bringt am meisten?** Der Reiter „Verzauberungen“
+misst für jeden Platz alle Verzauberungen, die es im Spiel schon gibt und die
+du tragen kannst, mit deiner Ausrüstung und deinem Kampf. Du siehst, was besser
+ist, um wie viel Prozent und woher es kommt. Tanks messen nach Bedrohung oder
+nach erlittenem Schaden. Die Messung dauert meist eine halbe bis drei Minuten.
+
+**Neu: Ein Hinweis, wenn deine Skillung noch nicht ausgereift ist.** Hat
+wowsims für sie keinen oder nur einen vorläufigen Sim, steht das über dem
+Startknopf. Der Hinweis kommt aus den Daten von wowsims und verschwindet mit
+einem Update der Companion von selbst, sobald sie dort unterstützt wird.
+
+**Neuer Stand von wowsims.** Die Companion rechnet mit v1.0.99. Alte
+Ergebnisse bleiben, neue können etwas abweichen.
+
 ## 1.8.2
 
 **Behoben: Neu angelegte Teile stehen auf der Seite *Sim* sofort da.** Der

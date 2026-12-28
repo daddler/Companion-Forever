@@ -51,8 +51,16 @@ SPEC_LABELS = {
 # Schwerpunkt der Vorlage ("Jäger · Treffsicherheit").
 MULTI_TREE = {"SpecHunter", "SpecMage", "SpecRogue", "SpecWarlock", "SpecHealerPriest", "SpecDpsWarrior"}
 
-# Bäume, für die wowsims keinen Sim hat (nur den Gearplaner).
-NO_SIM = {("druid", 2): "Wiederherstellung (Druide)", ("shaman", 2): "Wiederherstellung (Schamane)"}
+# Spec von wowsims -> Bäume, die sie abdeckt. Nur die Zuordnung steht hier;
+# ob wowsims dort rechnen kann, sagen die Daten (`support`).
+SPEC_TREES = {
+    "SpecBalanceDruid": (0,), "SpecFeralCatDruid": (1,), "SpecFeralBearDruid": (1,), "SpecRestorationDruid": (2,),
+    "SpecHunter": (0, 1, 2), "SpecMage": (0, 1, 2),
+    "SpecHolyPaladin": (0,), "SpecProtectionPaladin": (1,), "SpecRetributionPaladin": (2,),
+    "SpecHealerPriest": (0, 1), "SpecDpsPriest": (2,), "SpecRogue": (0, 1, 2),
+    "SpecElementalShaman": (0,), "SpecEnhancementShaman": (1,), "SpecRestorationShaman": (2,),
+    "SpecWarlock": (0, 1, 2), "SpecDpsWarrior": (0, 1), "SpecProtectionWarrior": (2,),
+}
 
 CLASS_LABELS = {
     "DRUID": "Druide", "HUNTER": "Jäger", "MAGE": "Magier", "PALADIN": "Paladin",
@@ -307,6 +315,107 @@ def distance(cls: str, a: str, b: str) -> int:
     return sum(abs(x - y) for ta, tb in zip(da, db) for x, y in zip(ta, tb))
 
 
+# --------------------------------------------------
+# Unterstützung je Skillung (1.9.0)
+#
+# Wunsch: „wenn eine Klasse noch nicht richtig unterstützt wird, dass
+# dahingehend eine Info kommt. Allerdings muss das intelligent sein.“
+# Nichts davon ist je Klasse von Hand eingetragen: ob es eine Vorlage gibt,
+# sagt templates.json, wie weit wowsims eine Spec führt, options.json -
+# beides aus dem wowsims-Stand, mit dem gerechnet wird. Holt wowsims eine
+# Spec nach, verschwindet der Hinweis mit dem nächsten Import von selbst.
+# --------------------------------------------------
+
+NONE, NEAR, TEST, EARLY, FULL = "none", "near", "test", "early", "full"
+
+# Stand der Spec bei wowsims, vom schwächsten zum stärksten.
+_STATUS = ("unlaunched", "gearplanner", "alpha", "beta", "launched")
+
+
+@dataclass(frozen=True)
+class Support:
+
+    level: str              # NONE, NEAR, TEST, EARLY oder FULL
+
+    name: str               # "Wiederherstellung (Druide)"
+
+    text: str = ""          # Hinweis für den Spieler; leer = nichts zu sagen
+
+    @property
+    def ok(self) -> bool:
+        """Gibt es überhaupt einen Sim dafür?"""
+        return self.level != NONE
+
+    @property
+    def notable(self) -> bool:
+        """Muss der Spieler das wissen, bevor er rechnet?"""
+        return self.level in (NONE, NEAR, TEST)
+
+
+def _spec_status() -> dict:
+    return _load("options.json").get("specs", {})
+
+
+def _tree_name(cls: str, tree: int) -> str:
+    label = CLASS_LABELS.get(next((k for k, v in CLASS_FILES.items() if v == cls), ""), cls)
+    names = TREE_LABELS.get(cls, [])
+    return f"{names[tree]} ({label})" if 0 <= tree < len(names) else label
+
+
+@lru_cache(maxsize=64)
+def support(cls: str, tree: int) -> Support:
+    """Wie gut die Companion diesen Talentbaum rechnen kann."""
+
+    name = _tree_name(cls, tree)
+    known = [t for t in templates() if t.cls == cls and t.variant != "solo"]
+    here = [t for t in known if main_tree_of(cls, t.talents) == tree]
+    state = _spec_status()
+    specs = [s for s, trees_ in SPEC_TREES.items() if SPEC_CLASS[s] == cls and tree in trees_]
+    found = [_STATUS.index(state[s]) for s in specs if state.get(s) in _STATUS]
+    status = _STATUS[max(found)] if found else ""
+    version = source() or "dieser Stand"
+    later = ("Sobald wowsims das kann, rechnet es auch die Companion nach einem Update – dieser Hinweis "
+             "verschwindet dann von selbst.")
+
+    if not here:
+        if status in ("alpha", "beta", "launched") and known:
+            return Support(NEAR, name, f"Für {name} hat wowsims {version} keine eigene Vorlage. Gerechnet wird mit "
+                                       f"deinen Talenten, aber mit der Drehung einer anderen Skillung – nimm das "
+                                       f"Ergebnis nur als groben Anhalt.")
+        return Support(NONE, name, f"Für {name} gibt es noch keinen Sim: wowsims {version} hat dafür nur den "
+                                   f"Gearplaner. {later}")
+    if status in ("", "unlaunched", "gearplanner"):
+        return Support(TEST, name, f"{name} ist bei wowsims {version} noch nicht fertig. Die Companion rechnet mit den "
+                                   f"Testeinstellungen von wowsims – ein Anhalt, kein ausgereifter Sim. {later}")
+    if status in ("alpha", "beta"):
+        return Support(EARLY, name, f"wowsims {version} führt den Sim für {name} noch als frühe Fassung "
+                                    f"({status.capitalize()}). Kleine Unterschiede nicht überbewerten.")
+    return Support(FULL, name)
+
+
+def support_of(class_token: str, ranks: dict | None) -> Support | None:
+    """Für die Talente eines Charakters; None ohne Talente (unbekannt, nicht "kein Sim")."""
+
+    cls = CLASS_FILES.get((class_token or "").upper(), "")
+    if not cls or not ranks:
+        return None
+    main = talent_string(cls, ranks).main_tree
+    return support(cls, main) if main >= 0 else None
+
+
+def without_sim() -> list[str]:
+    """Alle Skillungen ohne Sim - für die Anleitungen; leer, sobald wowsims alle kann."""
+
+    return [_tree_name(cls, i) for cls, names in TREE_LABELS.items() for i in range(len(names))
+            if support(cls, i).level == NONE]
+
+
+def support_table() -> dict:
+    """{"DRUID": ["early", "early", "none"], ...} für das Addon (docs/sim-bridge.md)."""
+
+    return {token: [support(cls, i).level for i in range(len(TREE_LABELS[cls]))] for token, cls in CLASS_FILES.items()}
+
+
 def candidates(class_token: str, variant: str | None = None) -> list[Template]:
     cls = CLASS_FILES.get((class_token or "").upper(), "")
     out = [t for t in templates() if t.cls == cls]
@@ -327,8 +436,8 @@ def choose(class_token: str, talents: TalentResult, solo: bool = False) -> tuple
     if not cls:
         return None, f"Klasse „{class_token}“ kennt wowsims nicht."
     main = talents.main_tree
-    if (cls, main) in NO_SIM:
-        return None, f"{NO_SIM[(cls, main)]}: wowsims hat dafür nur den Gearplaner, keinen Sim."
+    if main >= 0 and not support(cls, main).ok:
+        return None, support(cls, main).text
 
     pool = [t for t in templates() if t.cls == cls]
     if solo:

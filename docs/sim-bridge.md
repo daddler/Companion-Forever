@@ -365,6 +365,9 @@ WeintCodex_CompanionSim = {
     ["19019"] = "6|13|2|72.95||e|Strength=...",
   },
   ["suffixes"] = { ["-7"] = "Stamina=5000" },
+  ["support"] = {                   -- ab Companion 1.9.0: je Klasse und Talentbaum, was wowsims kann
+    ["DRUID"] = { "early", "early", "none" },   -- none/near/test/early/full, siehe 3d
+  },
 }
 ```
 
@@ -526,14 +529,29 @@ steht, aber noch nicht gemessen ist: „der nächste Sim in der Companion
 misst ihn mit“. Die Messung gilt für die gesimte Ausrüstung – nach
 Wechseln steht sie unter „veraltet“ wie die Gewichte.
 
+### Verzauberungen messen (Companion 1.9.0)
+
+Reiter „Verzauberungen“ (`core/sim/enchants.py`, `core/sim/enchant_run.py`):
+je angelegtem Gegenstand jede Verzauberung, die passt, im Bulk-Sim gegen
+genau die getragene Ausrüstung, jede für sich, dazu „ohne“. Zur Wahl
+steht, was die Hauptliste von wowsims führt und Phase 1 zuordnet; die
+Resteliste (`leftover_db.json`) enthält Einträge ohne Fundort und bleibt
+draußen. Geordnet wird nach Schaden oder Heilung, bei Tanks nach Wahl
+nach Bedrohung oder erlittenem Schaden. Genauigkeit über
+`sim_options.precision` statt über Durchläufe: Mit `rank_to_baseline`
+rechnet wowsims sonst minutenlang weiter (gemessen: 100 Kandidaten 30 s
+statt über 2 min, vier Kerne). Unter zwei Standardfehlern steht „kein
+messbarer Unterschied“. Das Ergebnis bleibt in der Companion
+(`sim_enchants.json`), **ins Addon geht nichts**.
+
 ### Wie die Companion rechnet (Phase 2)
 
-1. **wowsims laden** (`core/sim/wowsims.py`): Release `v1.0.74` von
+1. **wowsims laden** (`core/sim/wowsims.py`): Release `v1.0.99` von
    github.com, Datei je System (`wowsimforever_{windows,linux,darwin}_{amd64,arm64}.zip`),
    Prüfsumme **fest im Code** (`CHECKSUMS`, aus `checksums.txt` des
    Releases) – stimmt sie nicht, wird nichts entpackt. Aus dem Archiv
    wird nur die Programmdatei genommen. Ablage:
-   `<Datenordner>/wowsims/v1.0.74/`. Ein neuer Stand von wowsims ist eine
+   `<Datenordner>/wowsims/v1.0.99/`. Ein neuer Stand von wowsims ist eine
    neue Companion-Version, nie ein stilles Nachladen.
 2. **Server starten**: `-host 127.0.0.1:<freier Port> -launch=false -nvc`,
    nur lokal, beendet nach jedem Sim.
@@ -562,18 +580,43 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
    (`core/sim/hunter.py`), daneben gibt es die Auswahl „Begleiter: wie im
    Spiel / ohne / mit …“; was genommen wird, steht unter der Auswahl und
    als `hunter.text` im Ergebnis und im Verlauf.
-3a. **Kampf** (`core/sim/fight.py`, seit 1.5.0): „Schlachtzug“ und
-   „Allein“ nehmen den Kampf der Vorlage. „Eigener Kampf“ geht von der
-   Schlachtzug-Vorlage aus und setzt Dauer (30 s–5 min), Zahl der Ziele
-   (1–10, Tanks immer 1 – weitere schlügen alle auf den Tank), Stufe des
-   Ziels (60–63) und schaltet Buffs des Schlachtzugs, der Gruppe (mit den
-   Segen am Spieler), Debuffs am Ziel und Verbrauchsgüter **ganz** ein
-   oder aus – einzelne Buffs nicht, eine eigene Zusammenstellung wäre
-   eine Annahme. Eine Dungeon-Vorlage hat wowsims nicht; die Seite nennt
-   die Stufen der Dungeonbosse aus dem Kompendium von WeintCodex (57–62)
-   als Anhalt. Das Ergebnis merkt sich den Kampf (`fight`, `fightText`,
-   `custom` in `sim_results.json`); ins Addon geht davon nur der Titel
-   mit „(Schlachtzug)“, „(allein)“ oder „(eigener Kampf)“.
+3a. **Kampf** (`core/sim/fight.py`, einzeln einstellbar seit 1.9.0):
+   „Schlachtzug“ und „Allein“ nehmen den Kampf der Vorlage. „Eigener
+   Kampf“ beginnt mit ihren Werten, „Dungeon“ mit gemessenen (35 s,
+   Stufe 62: Mitte aus rund 64.000 besiegten Dungeonbossen in
+   öffentlichen Berichten von Warcraft Logs Forever, Dezember 2026) und
+   nur mit der eigenen Klasse. Jeder Buff und jeder Debuff ist einzeln
+   wählbar (`core/sim/options.py`: Klasse, Platz, Rollen; Namen und
+   Symbole aus dem Client, Ränge aus der Vorlage, sonst der höchste vom
+   Lehrer), ebenso die Verbrauchsgüter – zur Wahl steht, was Vorlagen
+   derselben Rolle verwenden. Tanks rechnen immer mit einem Ziel.
+3b. **Schlachtzugbosse** (`core/sim/bosses.py`, seit 1.9.0): Onyxias Hort,
+   Barrow Deeps, Hyjal Summit, je Boss oder „alle Bosse“. Dauer: Mitte der
+   Siege in öffentlichen Berichten, die Zahl der Siege steht dabei; Namen
+   wie in Codex (`data/raids.lua`). wowsims bildet **zwei** Bosse nach,
+   Onyxia und Umbrinoth (`encounters` in seiner `db.json`). Für **Tanks**
+   nimmt die Companion deren Schläge, Fähigkeiten und Heilmodell und
+   gewichtet die Widerstände mit, die dort zählen (`FireResistance`,
+   `ShadowResistance`; sie stehen dann in `ep`). Bei allen anderen Bossen
+   steht als Hinweis dabei, dass nur Dauer und Stufe stimmen. Schaden und
+   Heilung bekommen **kein** Gewicht für Widerstände: Die Fähigkeiten
+   treffen dort nur den Tank, eine 0 wäre erfunden. Eine Pflichtzahl für
+   Feuerwiderstand nennt keine Quelle, also auch die Companion nicht.
+3c. **Gespeicherte Kämpfe** (`core/sim/fights.py`, `sim_fights` in der
+   Konfiguration): je Charakter und Rolle, auch unter eigenem Namen. Ein
+   Sim für einen Boss, einen Dungeon oder einen gespeicherten Kampf
+   schlägt ein eigenes Profil vor („Schutz – Onyxia“) und ersetzt nie das
+   übliche. Haben zwei Profile dieselben Talente, gilt im Spiel der
+   Standard, und das ist der zuletzt gerechnete; die Seite sagt es.
+   Das Ergebnis merkt sich den Kampf (`fight`, `fightText`, `custom` in
+   `sim_results.json`); ins Addon geht davon nur der Titel, in Klammern
+   der Boss, der gespeicherte Name oder die Art des Kampfes.
+3d. **Unterstützung je Skillung** (`catalog.support`, seit 1.9.0): aus
+   `LaunchStatus` von wowsims (`specs` in `resources/wowsims/options.json`)
+   und den vorhandenen Vorlagen, nie von Hand. `none` = kein Sim, Start
+   gesperrt; `near` = keine eigene Vorlage; `test` = nur Testeinstellungen;
+   `early` = frühe Fassung; `full`. Mit einem neuen Stand von wowsims
+   ändert sich die Einstufung beim Import von selbst.
 4. **Anfrage bauen** (`core/sim/build.py`): Ausrüstung aus den
    Itemstrings (ID, Verzauberung, Zufallssuffix), Volk, Talente, die zwei
    höchsten Berufe. **Der Release-Server hat keine eigene
@@ -664,8 +707,10 @@ Wechseln steht sie unter „veraltet“ wie die Gewichte.
 
 ## Grenzen, die auch Phase 2–4 nicht aufheben
 
-- **Wiederherstellung (Druide, Schamane):** wowsims hat dafür nur den
-  Gearplaner, keinen Sim. Codex zeigt dort nichts an, statt zu raten.
+- **Skillungen ohne Sim** (Dezember 2026: Wiederherstellung bei Druide und
+  Schamane, dafür hat wowsims nur den Gearplaner): Codex und Companion
+  nennen sie aus `support`, statt zu raten; steht in der Datei nichts,
+  nennt Codex keine.
 - **Tanks** sind ein Mix aus Bedrohung und Überleben – mit den
   Verhältnissen von wowsims, nicht mit eigenen (siehe oben).
 - **Vorlagen sind Annahmen über den Kampf** (Buffs, Begegnung, Dauer).

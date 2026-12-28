@@ -32,7 +32,7 @@ from pathlib import Path
 
 #
 # Klassen von wowsims (`Class`) und was sie tragen dürfen
-# (ui/sim/player/classes/capabilities_auto_gen.ts, v1.0.74).
+# (ui/sim/player/classes/capabilities_auto_gen.ts, v1.0.99).
 #
 
 CLASS_IDS = {
@@ -118,6 +118,20 @@ def _stats_text(stats: dict, pseudo: list, names, pseudo_names) -> str:
     return ",".join(parts)
 
 
+def unit_stats(entry: dict) -> tuple[list, list]:
+    """
+    (Werte, Pseudowerte) einer Zeile der Datenbank.
+
+    Bis v1.0.74 standen sie in `stats` und `pseudoStats`, seither unter
+    `unitStats`. Wer nur die alte Form liest, bekommt für jeden
+    Zufallssuffix nichts - und das sähe aus wie "keine Werte".
+    """
+
+    unit = entry.get("unitStats") or {}
+    return (unit.get("stats") or entry.get("stats") or [],
+            unit.get("pseudoStats") or entry.get("pseudoStats") or [])
+
+
 def encode(item: dict, mask: int, names, pseudo_names) -> str:
     scaling = (item.get("scalingOptions") or {}).get("0") or {}
     dps = scaling.get("unroundedDps")
@@ -173,8 +187,9 @@ def build_table(main: dict, leftover: dict | None, class_tokens) -> dict:
         for suffix in source.get("randomSuffixes", []) or []:
             sid = int(suffix.get("id") or 0)
             if sid in wanted_suffixes and sid not in suffixes:
-                allocation = {i: v for i, v in enumerate(suffix.get("stats") or []) if v}
-                suffixes[sid] = _stats_text(allocation, suffix.get("pseudoStats"), names, pseudo_names)
+                stats, pseudo = unit_stats(suffix)
+                allocation = {i: v for i, v in enumerate(stats) if v}
+                suffixes[sid] = _stats_text(allocation, pseudo, names, pseudo_names)
     return {"items": items, "suffixes": suffixes, "classes": sorted(t.upper() for t in class_tokens if t)}
 
 

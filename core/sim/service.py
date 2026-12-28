@@ -116,23 +116,31 @@ class SimRun:
         else:
             self._finished(rec, "")
 
-    def _run(self) -> dict:
+    def _check_request(self) -> None:
         problems = self.request.problems()
         if problems:
             raise wowsims.SimError(" ".join(problems))
-        template = self.pick_template()
 
+    def _open_server(self):
         self._status("Bereite wowsims vor …")
         self._installer(progress=self._status)
-
         self._status("Starte wowsims …")
-        with self._server_factory() as server:
-            self._status("Lade Gegenstandsdaten …")
-            main = server.get_json("/forever/assets/database/db.json")
-            try:
-                leftover = server.get_json("/forever/assets/database/leftover_db.json")
-            except wowsims.SimError:
-                leftover = {}
+        return self._server_factory()
+
+    def _load_database(self, server) -> tuple[dict, dict]:
+        self._status("Lade Gegenstandsdaten …")
+        main = server.get_json("/forever/assets/database/db.json")
+        try:
+            return main, server.get_json("/forever/assets/database/leftover_db.json")
+        except wowsims.SimError:
+            return main, {}
+
+    def _run(self) -> dict:
+        self._check_request()
+        template = self.pick_template()
+
+        with self._open_server() as server:
+            main, leftover = self._load_database(server)
             db = sim_build.ItemDatabase.from_json(main, leftover)
 
             built = sim_build.build(self.request, template, db, self.iterations, fight=self.fight, pet=self.pet)
@@ -241,7 +249,7 @@ class SimRun:
         profiles_path = sim_profiles.path_next_to(self._store_path)
         profiles = sim_profiles.load(profiles_path)
         name = self.profile or sim_profiles.suggest(profiles, store, self.request.key, self.request,
-                                                    default_profile_name(self.request, template))
+                                                    default_profile_name(self.request, template), self.fight)
         profiles, store = sim_profiles.put(profiles, store, self.request.key, rec, name)
         rec = store[self.request.key]
         results.save_store(store, self._store_path)
@@ -277,7 +285,7 @@ class SimOverview:
     """Was die Seite zeigt; gelesen im Thread des Laders."""
 
     def __init__(self, characters=None, store=None, error: str = "", runs=None, names=None, items=None,
-                 profiles=None, photos=None):
+                 profiles=None, photos=None, enchants=None):
         self.characters = list(characters or [])
         self.store = dict(store or {})
         # 1.6.0: alle Profile je Charakter (core/sim/profiles.py).
@@ -291,6 +299,8 @@ class SimOverview:
         self.items = dict(items or {})
         # 1.8.0: {Charakter: (Pfad des Fotos oder "", Hinweis)} - core/sim/portrait.py.
         self.photos = dict(photos or {})
+        # 1.9.0: letzte Messung der Verzauberungen (core/sim/enchant_run.py).
+        self.enchants = dict(enchants or {})
 
     def get(self, key: str):
         for c in self.characters:
@@ -312,7 +322,7 @@ def overview(wow_path, addon_path=None) -> SimOverview:
             names = inventory.load(wow_path).names
         except Exception:  # der Bestand ist eine Zugabe - ohne ihn englische Namen
             log.exception("Bestand für Gegenstandsnamen nicht lesbar")
-    from core.sim import portrait
+    from core.sim import enchant_run, portrait
     from core.sim import profiles as sim_profiles
 
     photos = {}
@@ -325,7 +335,8 @@ def overview(wow_path, addon_path=None) -> SimOverview:
             log.exception("Foto des Charakters nicht lesbar")
 
     return SimOverview(reqs.characters, store, reqs.error, runs=history.load(store), names=names,
-                       items=sim_items.load(), profiles=sim_profiles.load(), photos=photos)
+                       items=sim_items.load(), profiles=sim_profiles.load(), photos=photos,
+                       enchants=enchant_run.load())
 
 
 def default_profile_name(request, template=None) -> str:

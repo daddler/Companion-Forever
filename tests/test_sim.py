@@ -1072,10 +1072,11 @@ def test_page_lists_requests_shows_results_and_marks_stale():
     assert not page.custom.isHidden()
     f = page.custom_fight()
     assert f is not None and f.level == 63 and f.raid_buffs
-    page.level_box.setCurrentIndex(page.level_box.findData(62))
-    page.raid_buffs_box.setChecked(False)
+    page.custom.level_box.setCurrentIndex(page.custom.level_box.findData(62))
+    before = len(f.picks)
+    page.custom._owners["DRUID"].click()
     f = page.custom_fight()
-    assert f.level == 62 and not f.raid_buffs
+    assert f.level == 62 and "raid.markOfTheWild" not in f.picks and len(f.picks) < before
     assert "Stufe 62" in page.fight_line.text()
     page.kind_box.setCurrentIndex(page.kind_box.findData("solo"))
     assert page.custom_fight() is None and "Stufe 60" in page.fight_line.text()

@@ -362,7 +362,7 @@ class SimGuideDialog(QDialog):
 
                 line += 1
 
-            text = _label(_render_emphasis(row.text),
+            text = _label(_render_emphasis(sim_guide.text_of(row)),
                           tokens.TEXT["muted" if row.question else "secondary"])
 
             text.setTextFormat(Qt.RichText)

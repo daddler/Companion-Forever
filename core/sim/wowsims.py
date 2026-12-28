@@ -32,18 +32,18 @@ import httpx
 from core.paths import Paths
 
 
-WOWSIMS_VERSION = "v1.0.74"
+WOWSIMS_VERSION = "v1.0.99"
 
 RELEASE_URL = "https://github.com/wowsims/forever/releases/download/{version}/{asset}"
 
-# sha256 aus checksums.txt des Releases v1.0.74
+# sha256 aus checksums.txt des Releases v1.0.99
 CHECKSUMS = {
-    "wowsimforever_darwin_amd64.zip": "6d35ce0ea40a549b96edaa4fcdcf7e7ec4950c5c2c779f4bdfce29c7c804172b",
-    "wowsimforever_darwin_arm64.zip": "9f25192f77cb8cc4b696dd529e1dba718ea097964ed61b4e86da360fafb7e9bf",
-    "wowsimforever_linux_amd64.zip": "8c6345800f04e91e84faf850903fa41fa16a224397021fd961a463831fe5eeeb",
-    "wowsimforever_linux_arm64.zip": "144ab7b8592526a88b04450f939e0247782da77638a2e503ef61b8d18abedd58",
-    "wowsimforever_windows_amd64.zip": "27509639173aa6e917019ecc6763173180e5781b20dc08002cc5aa53cd8acee3",
-    "wowsimforever_windows_arm64.zip": "66be456dcf35061c93ca2616e5cbce125a07dac7e15238bbc8bd8734a99963b5",
+    "wowsimforever_darwin_amd64.zip": "cfd5a36435c785f26dc1985efe53ebefb16c25280452b54b908a1a5056c13ee5",
+    "wowsimforever_darwin_arm64.zip": "a2bcce5994ab4aa6ae343ef28a963a8cc5627199cdc10ee7a15ad96f36e870f4",
+    "wowsimforever_linux_amd64.zip": "ff6a370c8b9c5f0a9977293112c0806734a33e58056424f99984e62d70519cb4",
+    "wowsimforever_linux_arm64.zip": "2d76b39f295ad45568268cfccff0becd853133f4e9f3c6e7980804ea81c673a9",
+    "wowsimforever_windows_amd64.zip": "b88dad0efa4e563989a348133fcb6330b4c982c43eb828f5c5289b51a7ca8fe7",
+    "wowsimforever_windows_arm64.zip": "1010ec5db55ddf56e266e9897ded47940ada707a067fe6f8b8752600c74ed071",
 }
 
 

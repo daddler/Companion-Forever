@@ -56,6 +56,9 @@ class ItemDatabase:
 
     enchants: dict = field(default_factory=dict)
 
+    # Alle Zeilen: eine Wirkung kann auf mehreren Plätzen vorkommen (core/sim/enchants.py).
+    enchant_rows: list = field(default_factory=list)
+
     random_suffixes: dict = field(default_factory=dict)
 
     rand_prop_points: list = field(default_factory=list)
@@ -63,6 +66,8 @@ class ItemDatabase:
     consumables: list = field(default_factory=list)
 
     spell_effects: list = field(default_factory=list)
+
+    encounters: list = field(default_factory=list)      # nachgebildete Kämpfe (core/sim/bosses.py)
 
     @classmethod
     def from_json(cls, main: dict, leftover: dict | None = None) -> "ItemDatabase":
@@ -72,11 +77,17 @@ class ItemDatabase:
                 db.items.setdefault(int(it["id"]), it)
             for en in source.get("enchants", []) or []:
                 db.enchants.setdefault(int(en["effectId"]), en)
+                # Zur Wahl stehen nur Zeilen der Hauptliste: Die Reste führt
+                # wowsims für alte Ausrüstung, ohne Fundort - darunter Dinge,
+                # die niemand auftragen kann ("Waffe des Felsbeißers (Passiv)").
+                if source is main:
+                    db.enchant_rows.append(en)
             for rs in source.get("randomSuffixes", []) or []:
                 db.random_suffixes.setdefault(int(rs["id"]), rs)
             db.rand_prop_points += source.get("itemEffectRandPropPoints", []) or []
             db.consumables += source.get("consumables", []) or []
             db.spell_effects += source.get("spellEffects", []) or []
+            db.encounters += source.get("encounters", []) or []
         return db
 
 
@@ -236,7 +247,8 @@ def build(req, template: catalog.Template, db: ItemDatabase, iterations: int, se
     if fight is not None:
         from core.sim import fight as sim_fight
 
-        out.warnings.extend(sim_fight.apply(sw, fight, player, tank=template.tank or template.variant == "tank"))
+        out.warnings.extend(sim_fight.apply(sw, fight, player, tank=template.tank or template.variant == "tank",
+                                            template=template, encounters=db.encounters))
         out.fight = fight
 
     # Heiler-Vorlagen tragen einen ganzen Schlachtzug: der Spieler steht darin vorn.

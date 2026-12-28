@@ -52,7 +52,7 @@ class SegmentedControl(QWidget):
 
     valueChanged = Signal(object)
 
-    def __init__(self, options: list[tuple[str, object]], parent=None):
+    def __init__(self, options: list[tuple[str, object]], parent=None, padding: int = 14):
         """
         options: Liste aus (Label, Wert)-Paaren.
         """
@@ -62,6 +62,9 @@ class SegmentedControl(QWidget):
         self.setObjectName("segmentedControl")
 
         self.setAttribute(Qt.WA_StyledBackground, True)
+
+        # Innenabstand je Segment; viele Segmente (Seite „Sim“) brauchen weniger.
+        self._padding = int(padding)
 
         self._values = []
 
@@ -165,7 +168,7 @@ class SegmentedControl(QWidget):
             sheet = f"""
             QPushButton{{
                 min-height:0px;
-                padding:0px 14px;
+                padding:0px {self._padding}px;
                 background:{tokens.SURFACE["raised"]};
                 border:1px solid {tokens.tint(accent, 0.40)};
                 color:{theme().accent_light()};
@@ -179,7 +182,7 @@ class SegmentedControl(QWidget):
             sheet = f"""
             QPushButton{{
                 min-height:0px;
-                padding:0px 14px;
+                padding:0px {self._padding}px;
                 background:transparent;
                 border:1px solid transparent;
                 color:{tokens.TEXT["muted"]};

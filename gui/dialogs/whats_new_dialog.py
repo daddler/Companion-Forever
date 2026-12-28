@@ -327,9 +327,8 @@ TOUR_PAGES: tuple[TourPage, ...] = (
         "Ausrüstung bringt. Die Anfrage legt WeintCodex auf Stufe 60 an "
         "(einmal fragen, dann /wc sim an); nach einem /reload steht das "
         "Ergebnis im Spiel.\n\n"
-        "Gerechnet wird auf diesem Rechner. Für Heiler-Wiederherstellung "
-        "von Druide und Schamane hat wowsims keinen Sim - dort steht das "
-        "auch so da.",
+        "Gerechnet wird auf diesem Rechner. Kann wowsims eine Skillung noch "
+        "nicht oder nur halb, steht das dort dabei.",
     ),
 
     TourPage(
