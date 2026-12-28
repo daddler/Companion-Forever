@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.9.0
+
+**Neu: Eine bebilderte Anleitung zum Sim.** Neun kurze Seiten zeigen den ganzen
+Weg: Charakter im Spiel bereitlegen, Sim starten, Ergebnis und Gewichte lesen,
+Gegenstände im Spiel vergleichen, bessere Teile im Auktionshaus finden. Die
+Zahlen im Text stehen auch im Bild. Links siehst du unter „Dein Stand“, was
+schon erledigt ist und was noch fehlt. Bleibt das Fenster offen, während du im
+Spiel bereitlegst, zieht der Stand nach.
+
+**Sie kommt einmal von selbst**, sobald ein Charakter von dir auf Stufe 60 ist,
+und mit „Später“ beim nächsten Start noch einmal. Danach findest du sie auf der
+Seite *Sim* oben rechts unter „So geht's“ und unter *Einstellungen → Allgemein*.
+Die letzte Seite hilft weiter, wenn etwas nicht klappt. WeintCodex zeigt ab
+1.1.40.0 dieselbe Anleitung im Spiel.
+
 ## 1.8.2
 
 **Behoben: Neu angelegte Teile stehen auf der Seite *Sim* sofort da.** Der

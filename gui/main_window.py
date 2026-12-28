@@ -416,6 +416,8 @@ class MainWindow(QMainWindow):
 
         self._startup_popups_queued = False
 
+        self._startup_popups_done = False
+
     # --------------------------------------------------
     # Meldungen
     # --------------------------------------------------
@@ -832,7 +834,38 @@ class MainWindow(QMainWindow):
         # Spielstand ändert - deshalb hier und nicht nur beim Lesen.
         self._mark_sim_due()
 
+        self._offer_sim_guide()
+
         self._sim_loader.request()
+
+    def _offer_sim_guide(self) -> bool:
+        """
+        1.9.0: die Sim-Anleitung einmal von selbst, sobald ein Charakter
+        sicher auf Stufe 60 ist (`core/sim_guide.py`). Nie vor oder
+        neben einem anderen Fenster, nie im Tray; danach nur von Hand.
+        """
+
+        from core import sim_guide
+
+        if not self._startup_popups_done or getattr(self, "_sim_guide", None) is not None:
+            return False
+
+        if not self.isVisible() or self.isMinimized() or QApplication.activeModalWidget() is not None:
+            return False
+
+        names = sim_guide.at_level(self._sim_loader.result, sim_guide.sheets_of(self.manager))
+
+        if not sim_guide.pending(self.manager.config, names):
+            return False
+
+        from gui.dialogs.sim_guide import open_sim_guide
+
+        # Gemerkt bleibt der Verweis auch nach dem Schließen: „Später“
+        # heißt beim nächsten Start, nicht in zehn Sekunden.
+        self._sim_guide = open_sim_guide(
+            self.manager, self, auto=True, open_sim=partial(self.change_page, PageId.SIM))
+
+        return True
 
     def _mark_sim_due(self):
         """1.7.0: Zahl am Eintrag „Sim“ - Charaktere mit fälligem Sim."""
@@ -1487,6 +1520,8 @@ class MainWindow(QMainWindow):
         show_whats_new_if_needed(self.manager, self)
 
         show_discord_link_prompt_if_needed(self.manager, self)
+
+        self._startup_popups_done = True
 
     # --------------------------------------------------
     # Zu einem Settings-Unterabschnitt springen

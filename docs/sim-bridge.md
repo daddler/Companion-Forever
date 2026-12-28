@@ -35,6 +35,8 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | – | `photo`: Bild des Charakters samt Transmogrifikation aus zwei Bildschirmfotos | Addon `modules/charphoto.lua` (1.1.33.0), Companion `core/sim/portrait.py` (1.8.0) | umgesetzt – im Spiel nicht gemessen |
 | – | Fähigkeiten im Mittel und ein Beispielkampf als Zeitstrahl | Companion `core/sim/casts.py`, `gui/widgets/cast_timeline.py` (1.8.0) | umgesetzt – nur Companion |
 
+| – | Bebilderte Sim-Anleitung, einmal von selbst ab Stufe 60, jederzeit wieder | Addon `modules/simguide.lua` (1.1.40.0), Companion `core/sim_guide.py`, `gui/dialogs/sim_guide.py` (1.9.0) | umgesetzt |
+
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
 Die Anfrage ist bewusst **keine** Nachricht der Warteschlange
 (`WeintCompanionInboxDB`/`queue`): die Companion 1.0.11 reicht unbekannte
@@ -264,6 +266,42 @@ also eine Companion schon einmal `WeintCodex_CompanionSim` geschrieben
 hat. Eine Frage nach einer Funktion, die noch nichts tut, stellt das
 Addon nicht. Escape entscheidet nichts; dann kommt die Frage beim
 nächsten Einloggen wieder. Ab Werk ist alles aus.
+
+Seit 1.1.40.0 kommt **vor** dieser Frage die Anleitung (nächster
+Abschnitt): solange sie aussteht oder offen ist, fragt `SE.Ask()` nicht.
+
+## Die Anleitung
+
+Wunsch des Besitzers (Dezember 2026): wer auf Stufe 60 ist oder sie
+erreicht, bekommt eine bebilderte Einweisung, im Spiel und in der
+Companion, und kann sie jederzeit wieder öffnen.
+
+- **Zwei Fenster, ein Satz Bilder.** Gezeichnet in
+  `Codex-Forever/.github/scripts/simguide/shots.html`, gebaut mit
+  `Codex-Forever/.github/scripts/make_simguide.py` (BLP für das Addon,
+  PNG nach `resources/simguide/` hier). Es sind Zeichnungen, keine
+  Bildschirmfotos: ändert sich eine gezeigte Oberfläche, gehört die Szene
+  mit angefasst. Die Zahlen im Text sind die Marken im Bild; Tests auf
+  beiden Seiten halten Bild, Marke und Text zusammen.
+- **Texte getrennt**, weil jede Seite ihren Teil ausführlich erklärt:
+  `SG.STEPS` (Addon) und `STEPS` (`core/sim_guide.py`). Ändert sich der
+  Ablauf, beide ändern.
+- **Von selbst genau einmal.** Addon: je Account
+  (`SavedData.simGuide.edition`), 25 s nach dem Einloggen auf 60 oder 60 s
+  nach dem Aufstieg, nie im Kampf, in einer Instanz, tot oder neben
+  Einführung und Willkommen. Companion: Konfiguration
+  `sim_guide_edition`, sobald ein Charakter sicher auf 60 ist, nie neben
+  einem anderen Fenster oder im Tray. „Später“ heißt beim nächsten
+  Einloggen bzw. Start. Eine höhere `EDITION` zeigt sie allen erneut.
+- **Wer auf 60 ist**, weiß die Companion aus zwei Quellen: aus den
+  Sim-Anfragen und aus den gemeldeten Charakteren
+  (`CharacterStore.own_characters()`). Nur die zweite kennt den, der vom
+  Sim noch nie gehört hat. Eine fehlende Stufe zählt nicht als 60.
+- **Wieder auf:** im Spiel `/wc sim hilfe`, Einstellungen → Zugriff &
+  Daten, die Suche, „Anleitung“ im Fenster „Neuer Sim empfohlen“ und die
+  Aufgabe „Sim einrichten“ auf der Startseite; in der Companion „So
+  geht's“ auf der Seite *Sim* und Einstellungen → Allgemein.
+- **„Dein Stand“** trennt erledigt, fehlt und unbekannt.
 
 ## Rückweg: das Ergebnis (Companion → Addon)
 

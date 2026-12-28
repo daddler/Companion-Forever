@@ -173,6 +173,52 @@ class GeneralSection(SectionContent):
         self.addRow(tour_row)
 
         #
+        # 1.9.0: die Sim-Anleitung, jederzeit (core/sim_guide.py).
+        #
+
+        guide_row = QWidget()
+
+        guide_layout = QHBoxLayout(guide_row)
+
+        guide_layout.setContentsMargins(0, 0, 0, 0)
+        guide_layout.setSpacing(20)
+
+        guide_text_col = QVBoxLayout()
+
+        guide_text_col.setSpacing(4)
+
+        guide_label = QLabel("Sim-Anleitung")
+
+        guide_label.setStyleSheet(
+            f"font-size:14px;font-weight:600;color:{Colors.WHITE};"
+        )
+
+        guide_text_col.addWidget(guide_label)
+
+        guide_desc = QLabel(
+            "Mit Bildern: Charakter im Spiel bereitlegen, Sim starten, "
+            "Gegenstände vergleichen — und Hilfe, wenn etwas nicht klappt."
+        )
+
+        guide_desc.setWordWrap(True)
+
+        guide_desc.setStyleSheet(
+            f"font-size:13px;color:{Colors.TEXT_MUTED};"
+        )
+
+        guide_text_col.addWidget(guide_desc)
+
+        guide_layout.addLayout(guide_text_col, 1)
+
+        self.guide_button = HeroButton("Sim-Anleitung ansehen", primary=False)
+
+        self.guide_button.clicked.connect(self._show_sim_guide)
+
+        guide_layout.addWidget(self.guide_button)
+
+        self.addRow(guide_row)
+
+        #
         # Einrichtung erneut öffnen (§6.6) - genau wie die
         # Willkommens-Tour jederzeit von Hand erreichbar, unabhängig
         # davon, ob sie beim ersten Start schon einmal lief.
@@ -342,6 +388,12 @@ class GeneralSection(SectionContent):
         #
 
         self.refresh()
+
+    def _show_sim_guide(self):
+
+        from gui.dialogs.sim_guide import open_sim_guide
+
+        open_sim_guide(self.manager, self.window())
 
     def _show_setup_wizard(self):
 

@@ -40,6 +40,8 @@ a = Analysis(
         # Vorlagen, Talentbäume und Lizenz von wowsims/forever für die
         # Seite "Sim" (core/sim/catalog.py, docs/sim-bridge.md).
         ["resources/wowsims", "resources/wowsims"],
+        # Bilder der Sim-Anleitung (core/sim_guide.py).
+        ["resources/simguide", "resources/simguide"],
         ("CHANGELOG.md", "."),
     ],
     hiddenimports=[

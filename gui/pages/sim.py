@@ -344,6 +344,19 @@ class SimPage(Page):
 
         self.reload_button.clicked.connect(self._reload)
 
+        # 1.9.0: die bebilderte Anleitung (core/sim_guide.py), jederzeit.
+        self.guide_button = QPushButton("So geht's")
+
+        self.guide_button.setObjectName("secondary")
+
+        self.guide_button.setCursor(Qt.PointingHandCursor)
+
+        self.guide_button.setToolTip("Anleitung mit Bildern: vom Bereitlegen im Spiel bis zum Vergleich am Gegenstand.")
+
+        self.guide_button.clicked.connect(self._open_guide)
+
+        self.header.addAction(self.guide_button)
+
         self.header.addAction(self.reload_button)
 
         self.loader.changed.connect(self._on_loaded)
@@ -358,7 +371,10 @@ class SimPage(Page):
 
         self.stack = QStackedWidget()
 
-        self.empty = EmptyState("SIM", "Noch keine Sim-Anfrage", "", icon="academy")
+        self.empty = EmptyState("SIM", "Noch keine Sim-Anfrage", "", icon="academy",
+                                secondary_action="Anleitung ansehen")
+
+        self.empty.secondaryTriggered.connect(self._open_guide)
 
         self.stack.addWidget(self.empty)
 
@@ -1370,6 +1386,12 @@ class SimPage(Page):
     def on_enter(self):
 
         self.loader.request()
+
+    def _open_guide(self, _checked: bool = False):
+
+        from gui.dialogs.sim_guide import open_sim_guide
+
+        open_sim_guide(self.manager, self.window())
 
     def _reload(self):
 
