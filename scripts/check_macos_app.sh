@@ -28,7 +28,15 @@ while IFS= read -r -d '' file; do
         continue
     fi
 
+    #
+    # Eine Bibliothek führt in dieser Liste auch ihren eigenen Namen.
+    #
+
+    own="$(otool -arch arm64 -D "$file" | tail -n 1)"
+
     while read -r needed; do
+
+        [ "$needed" = "$own" ] && continue
 
         if [ -z "$(find "$APP" -name "$(basename "$needed")" -print -quit)" ]; then
             echo "FEHLER: $file braucht $needed, das liegt nicht bei."

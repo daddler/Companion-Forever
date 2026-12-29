@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rechner: [macos-latest, macos-26-intel, macos-15-intel]
+        rechner: [macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.rechner }}
     steps:
       - uses: actions/checkout@v4

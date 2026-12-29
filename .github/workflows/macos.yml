@@ -1,0 +1,80 @@
+name: macOS-Fassung bauen
+
+#
+# Ein Bau auf einer Sorte Rechner. Gestartet wird er von
+# scripts/mac_build.py aus build.yml heraus, mehrfach nebeneinander;
+# der Titel des Laufs ist die Kennung, an der das Skript ihn erkennt.
+#
+# Gebaut wird immer für Apple Silicon (M1 und neuer), auch auf den
+# Intel-Rechnern. Für Intel-Macs gibt es keine eigene Fassung.
+#
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit, aus dem gebaut wird"
+        required: true
+      rechner:
+        description: "Sorte des Rechners (runs-on)"
+        default: "macos-latest"
+      kennung:
+        description: "Titel des Laufs"
+        default: "macOS von Hand"
+
+run-name: "${{ inputs.kennung }}"
+
+permissions:
+  contents: read
+
+jobs:
+
+  macos:
+
+    runs-on: ${{ inputs.rechner }}
+
+    #
+    # Normal sind zwei bis fünf Minuten. Es kam aber vor, dass ein
+    # Rechner beim Installieren der Pakete einfach stehen blieb.
+    #
+
+    timeout-minutes: 20
+
+    steps:
+
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+
+      - name: Python installieren
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Abhängigkeiten installieren
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Pakete für Apple Silicon (nur auf Intel-Rechnern)
+        run: ./scripts/macos_arm64_packages.sh
+
+      - name: macOS Build
+        run: ./scripts/build_macos.sh
+
+      - name: Fertige App prüfen
+        run: ./scripts/check_macos_app.sh
+
+      - name: Prüfsumme erstellen
+        run: |
+          cd dist
+          shasum -a 256 WeintCompanion-macOS.dmg > WeintCompanion-macOS.dmg.sha256
+
+      - name: macOS Build hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeintCompanion-macOS
+          path: |
+            dist/WeintCompanion-macOS.dmg
+            dist/WeintCompanion-macOS.dmg.sha256

@@ -49,8 +49,24 @@ There is no linter or formatter configured.
 ```
 
 CI (`.github/workflows/build.yml`) builds Linux (AppImage), Windows
-(Inno Setup installer) and macOS (`.dmg`, Apple Silicon, `macos-latest`)
-on every `v*` tag push and publishes a GitHub Release with all three.
+(Inno Setup installer) and macOS (`.dmg`, Apple Silicon) on every `v*`
+tag push or manual dispatch and publishes a GitHub Release **with all
+three or not at all** (`needs` plus `fail_on_unmatched_files: true`).
+
+**macOS is a race, not a job.** GitHub regularly has no free Apple
+Silicon runner; the job then waits 15 minutes and is cancelled without
+running a step (almost every second release between 1.6.0 and 1.9.0).
+`scripts/mac_build.py` therefore starts `.github/workflows/macos.yml` on
+several runner kinds at once (Apple Silicon and Intel are separate
+pools), takes the first finished build, cancels the rest and restarts
+whoever got no runner, for up to 5.5 hours. A build that really fails is
+tried twice per kind, then the release fails. Intel runners build the
+same arm64 app: `scripts/macos_arm64_packages.sh` merges the packages
+that ship per architecture, `target_arch="arm64"` in the spec picks the
+arm64 half. `scripts/check_macos_app.sh` checks every binary and library
+reference and the signature; the start test only runs on Apple Silicon.
+`macos.yml` can only be dispatched once it is on `main`.
+
 The Mac build is **ad-hoc signed, not notarized** (no Apple developer
 account): the first launch needs right-click → *Öffnen* (or *Systemein-
 stellungen → Datenschutz & Sicherheit → Trotzdem öffnen*). Self-updates

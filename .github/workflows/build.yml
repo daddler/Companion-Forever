@@ -204,42 +204,30 @@ jobs:
             dist/WeintCompanion-Setup.exe
             dist/WeintCompanion-Setup.exe.sha256
 
+  #
+  # Baut nicht selbst, sondern lässt mehrere macOS-Rechner um die Wette
+  # bauen und nimmt die erste geprüfte Fassung. Warum: scripts/mac_build.py.
+  #
+
   macos:
 
     needs: test
 
-    #
-    # Gebaut wird für Apple Silicon (M1 und neuer). Für Intel-Macs gibt
-    # es keinen eigenen Build: GitHub stellt seine Intel-Runner ein,
-    # dort bleibt nur der Start aus dem Quellcode.
-    #
+    runs-on: ubuntu-latest
 
-    runs-on: macos-latest
+    permissions:
+      contents: read
+      actions: write
 
     steps:
 
       - name: Repository auschecken
         uses: actions/checkout@v4
 
-      - name: Python installieren
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Abhängigkeiten installieren
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: macOS Build
-        run: |
-          chmod +x scripts/build_macos.sh
-          ./scripts/build_macos.sh
-
-      - name: Prüfsumme erstellen
-        run: |
-          cd dist
-          shasum -a 256 WeintCompanion-macOS.dmg > WeintCompanion-macOS.dmg.sha256
+      - name: macOS-Fassung besorgen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/mac_build.py "$GITHUB_SHA" dist
 
       - name: macOS Build hochladen
         uses: actions/upload-artifact@v4
@@ -248,6 +236,7 @@ jobs:
           path: |
             dist/WeintCompanion-macOS.dmg
             dist/WeintCompanion-macOS.dmg.sha256
+          if-no-files-found: error
 
   release:
 
@@ -333,7 +322,11 @@ jobs:
           #
           make_latest: ${{ github.event.inputs.prerelease == 'true' && 'false' || 'true' }}
           body_path: release-notes.md
-          fail_on_unmatched_files: false
+          #
+          # Alle drei Systeme oder keines: fehlt eine Datei, erscheint
+          # das Release nicht.
+          #
+          fail_on_unmatched_files: true
           files: |
             release/windows/WeintCompanion-Setup.exe
             release/windows/WeintCompanion-Setup.exe.sha256
