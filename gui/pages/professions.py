@@ -25,6 +25,9 @@ die Auktionspreise aus den Scans von WeintCodex über Wochen und Monate,
 was sich gegenüber der Woche bewegt hat und der Verlauf je Gegenstand.
 Eigener Lader, der Archiv liest und schreibt - im Thread, nie in
 `refresh()`.
+
+Seit 1.10.0 ein dritter, **Rezeptbücher** (`gui/pages/recipe_books.py`):
+was die Gilde und nachgeschlagene Spieler laut Blizzard können.
 """
 
 from __future__ import annotations
@@ -50,6 +53,7 @@ from core import professions as core_professions
 from core.professions import Professions
 from gui.controllers.saved_loader import SavedDataLoader, auction_loader
 from gui.pages._page import Page
+from gui.pages.recipe_books import RecipeBooksTab
 from gui.theme import tokens
 from gui.theme.fonts import font
 from gui.theme.restyle import restyle
@@ -167,7 +171,7 @@ class ProfessionsPage(Page):
         self.auction_loader.changed.connect(self._on_auction_loaded)
 
         #
-        # Zwei Reiter: Berufe (mit Aufträgen) und Preise.
+        # Drei Reiter: Berufe (mit Aufträgen), Preise und Rezeptbücher.
         #
 
         tabs = QHBoxLayout()
@@ -176,7 +180,7 @@ class ProfessionsPage(Page):
 
         self.tab_buttons = []
 
-        for index, text in enumerate(("Berufe && Aufträge", "Preise")):
+        for index, text in enumerate(("Berufe && Aufträge", "Preise", "Rezeptbücher")):
 
             button = QPushButton(text)
 
@@ -304,6 +308,10 @@ class ProfessionsPage(Page):
         self.tabs.addWidget(crafting)
 
         self.tabs.addWidget(self._build_prices())
+
+        self.books = RecipeBooksTab(manager, style_tree, muted_label)
+
+        self.tabs.addWidget(self.books)
 
         self.addWidget(self.tabs, 1)
 
@@ -671,6 +679,8 @@ class ProfessionsPage(Page):
         self._draw_orders()
 
         self._draw_prices()
+
+        self.books.refresh()
 
         data = self.data
 

@@ -2,6 +2,24 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.10.0
+
+**Neu: Rezeptbücher der ganzen Gilde – auch ohne Addon.** Auf der Seite
+*Berufe* gibt es den Reiter *Rezeptbücher*. Dort steht, welche Berufe jedes
+Gildenmitglied hat und welche Rezepte es kann. Der andere Spieler braucht
+dafür weder WeintCodex noch die Companion: Die Angaben kommen von Blizzard.
+
+**Jeden Spieler nachschlagen.** Gib Vor- und Nachnamen ein und klick auf „Bei
+Blizzard nachschlagen“, dann siehst du sein Rezeptbuch, auch wenn er nicht in
+deiner Gilde ist.
+
+**Im Spiel sind die Bücher auch da.** Ab WeintCodex 1.1.42.0 öffnet ein Klick
+auf einen Berufslink das echte Rezeptbuch, selbst wenn das Spiel den Link nicht
+öffnen kann. Neue Angaben kommen nach dem nächsten Einloggen oder `/reload` an.
+
+Der Stand ist immer der vom letzten Ausloggen des Spielers. Unter Stufe 10 nennt
+Blizzard nichts.
+
 ## 1.9.1
 
 **Behoben: „Das Foto ließ sich nicht freistellen“.** Die Companion war beim

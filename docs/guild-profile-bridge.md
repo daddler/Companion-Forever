@@ -81,8 +81,8 @@ Authorization: Bearer <companion_token>
 
 ## Was im Discord steht
 
-**Genau eine Nachricht** im Channel: Erklärung und drei Knöpfe – **„N Spieler gemeldet“**, *Rezept suchen*,
-*Spieler ansehen*. Neue Meldungen ändern nur die Zahl im Knopf; der
+**Genau eine Nachricht** im Channel: Erklärung und vier Knöpfe – **„N Spieler gemeldet“**, *Rezept suchen*,
+*Spieler ansehen*, *Rezeptbuch öffnen* (`guild-recipes-bridge.md`). Neue Meldungen ändern nur die Zahl im Knopf; der
 Channel wächst nicht. Die Liste je Spieler (Discord-Anzeigename, eine
 Zeile je Charakter: „Weintmage (34 Magier) – Schneiderei 215/225,
 Verzauberkunst (Stufe ?)“) und alle Suchergebnisse sieht nur, wer

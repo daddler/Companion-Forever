@@ -152,6 +152,7 @@ Linux/Windows/AppImage build commands.
 | Live-Brücke (`companion_live.lua`, überlebt `/reload`) | `docs/live-bridge.md` |
 | Raid-Termin, Countdown, Zusagen, Dungeon-Einladungen | `docs/raid-schedule-bridge.md` |
 | Berufe & Twinks im Discord (`/companion/profile`) | `docs/guild-profile-bridge.md` |
+| Rezeptbücher von Blizzard (`/companion/guild-recipes`, `/companion/recipe-book`, `data/companion_guild.lua`; `core/guild_recipes.py`, Reiter `gui/pages/recipe_books.py`) | `docs/guild-recipes-bridge.md` |
 | Aufträge der Gilde (`/companion/orders`, `craft_orders`, `craft_order_status`) | `docs/craft-orders-bridge.md` |
 | WarcraftLogs Live/Archiv/Timeline | `docs/warcraftlogs-bridge.md` |
 | Auktionspreise → Preisverläufe (`WeintCodex_SavedData.auction`) | `docs/auction-history-bridge.md` |

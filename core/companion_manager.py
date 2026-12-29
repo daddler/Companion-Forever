@@ -37,6 +37,7 @@ from core.discord_roster_sync import DiscordRosterSync
 from core.raid_schedule_sync import RaidScheduleSync
 from core.dungeon_invites import DungeonInviteSync
 from core.guild_profile_sync import GuildProfileSync
+from core.guild_recipes import GuildRecipeSync
 from core.bug_report_sync import BugReportSync
 from core.craft_orders import CraftOrderSync
 from core.storage_watch import StorageWatch
@@ -201,6 +202,7 @@ class CompanionManager(QObject):
         self.raid_schedule_sync = RaidScheduleSync(self)
         self.dungeon_invite_sync = DungeonInviteSync(self, self.addon_inbox)
         self.guild_profile_sync = GuildProfileSync(self)
+        self.guild_recipe_sync = GuildRecipeSync(self)
         self.bug_report_sync = BugReportSync(self)
         self.craft_order_sync = CraftOrderSync(self, self.addon_inbox)
 
@@ -591,6 +593,23 @@ class CompanionManager(QObject):
 
             self.logger.error(
                 f"Aufträge nicht abgerufen: {exc}"
+            )
+
+        #
+        # Rezeptbücher der Gilde (Quelle: Blizzard, über den Bot):
+        # höchstens halbstündlich abrufen, die Datei im Addon-Ordner
+        # bei jedem Takt nachziehen (docs/guild-recipes-bridge.md).
+        #
+
+        try:
+
+            if self.guild_recipe_sync.process():
+                dirty = True
+
+        except Exception as exc:
+
+            self.logger.error(
+                f"Rezeptbücher nicht abgerufen: {exc}"
             )
 
         #
