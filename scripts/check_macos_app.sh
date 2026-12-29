@@ -1,11 +1,12 @@
 #!/bin/bash
 #
 # Prüft das fertige Bundle: Läuft wirklich jede Programmdatei darin auf
-# Apple Silicon, stimmt die Signatur, und startet die App?
+# Apple Silicon, liegt jede Bibliothek bei, die sie braucht, stimmt die
+# Signatur, und startet die App?
 #
 # Eine Datei mit dem falschen Prozessor fiele sonst erst beim Nutzer
 # auf. Starten lässt sie sich nur auf einem Mac mit Apple Silicon; auf
-# einem Intel-Mac bleibt es bei den ersten beiden Prüfungen.
+# einem Intel-Mac bleibt es bei den Prüfungen davor.
 #
 
 set -euo pipefail
@@ -24,11 +25,21 @@ while IFS= read -r -d '' file; do
     if ! lipo -archs "$file" | grep -qw arm64; then
         echo "FEHLER: kein arm64: $file ($(lipo -archs "$file"))"
         bad=$((bad + 1))
+        continue
     fi
+
+    while read -r needed; do
+
+        if [ -z "$(find "$APP" -name "$(basename "$needed")" -print -quit)" ]; then
+            echo "FEHLER: $file braucht $needed, das liegt nicht bei."
+            bad=$((bad + 1))
+        fi
+
+    done < <(otool -arch arm64 -L "$file" | sed -n 's/^[[:space:]]*\(@[^ ]*\) (.*/\1/p')
 
 done < <(find "$APP" -type f -print0)
 
-echo "$count Programmdateien geprüft, $bad ohne arm64."
+echo "$count Programmdateien geprüft, $bad Fehler."
 
 if [ "$count" -eq 0 ] || [ "$bad" -ne 0 ]; then
     exit 1

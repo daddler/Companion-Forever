@@ -43,6 +43,20 @@ if [ ! -d "$APP" ]; then
 fi
 
 #
+# Auf einem Intel-Mac gebaut (scripts/macos_arm64_packages.sh) bringt
+# Pillow auch Bibliotheken mit, die nur sein Intel-Teil braucht. Ob der
+# arm64-Teil alles hat, prüft scripts/check_macos_app.sh.
+#
+
+find "$APP" -path "*/PIL/*" -name "*.dylib" -type f | while read -r lib; do
+    if ! lipo -archs "$lib" | grep -qw arm64; then
+        echo "Entferne $lib (nur Intel)"
+        find "$APP" -type l -name "$(basename "$lib")" -delete
+        rm "$lib"
+    fi
+done
+
+#
 # Ohne Apple-Entwicklerkonto gibt es keine echte Signatur. Eine
 # Ad-hoc-Signatur über das ganze Bundle braucht ein Apple-Silicon-Mac
 # trotzdem, sonst startet die App dort gar nicht.

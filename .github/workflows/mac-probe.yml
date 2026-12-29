@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rechner: [macos-latest, macos-15, macos-26-intel, macos-15-intel]
+        rechner: [macos-latest, macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.rechner }}
     steps:
       - uses: actions/checkout@v4
@@ -18,9 +18,10 @@ jobs:
         with: { python-version: "3.13" }
       - run: |
           uname -m; sw_vers; lipo -archs "$(python -c 'import sys;print(sys.executable)')"
+      - run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          ./scripts/macos_arm64_packages.sh
+      - run: ./scripts/macos_arm64_packages.sh
       - run: ./scripts/build_macos.sh
       - run: ./scripts/check_macos_app.sh
       - uses: actions/upload-artifact@v4
