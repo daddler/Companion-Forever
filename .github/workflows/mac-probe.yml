@@ -1,0 +1,45 @@
+name: Mac-Probe
+on:
+  push:
+    branches: ["claude/busy-goodall-m93qhz"]
+    paths: [".github/workflows/mac-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  bauen:
+    strategy:
+      fail-fast: false
+      matrix:
+        rechner: [macos-latest, macos-15, macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.rechner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: |
+          uname -m; sw_vers; lipo -archs "$(python -c 'import sys;print(sys.executable)')"
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          ./scripts/macos_arm64_packages.sh
+      - run: ./scripts/build_macos.sh
+      - run: ./scripts/check_macos_app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.rechner }}
+          path: dist/WeintCompanion-macOS.dmg
+  starten:
+    needs: bauen
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        gebaut: [macos-26-intel, macos-15-intel]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: "mac-${{ matrix.gebaut }}" }
+      - run: |
+          mkdir m; hdiutil attach -nobrowse -readonly -mountpoint "$PWD/m" WeintCompanion-macOS.dmg
+          ditto m/WeintCompanion.app /tmp/WeintCompanion.app
+          ./scripts/check_macos_app.sh /tmp/WeintCompanion.app

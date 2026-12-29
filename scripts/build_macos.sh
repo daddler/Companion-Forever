@@ -2,7 +2,7 @@
 #
 # Baut WeintCompanion.app und packt es in dist/WeintCompanion-macOS.dmg.
 #
-# Läuft auf macOS (lokal oder im CI-Job "macos" in build.yml) und
+# Läuft auf macOS (lokal oder in der CI, .github/workflows/macos.yml) und
 # braucht neben requirements.txt nur pyinstaller - sips, iconutil und
 # hdiutil sind Teil von macOS.
 #

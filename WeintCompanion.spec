@@ -83,7 +83,11 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
-    target_arch=None,
+    #
+    # Immer Apple Silicon, auch wenn auf einem Intel-Mac gebaut wird
+    # (siehe scripts/macos_arm64_packages.sh).
+    #
+    target_arch="arm64" if IS_MACOS else None,
     codesign_identity=None,
     entitlements_file=None,
     #
