@@ -223,14 +223,20 @@ def test_a_network_hiccup_does_not_switch_the_icons_off(monkeypatch, tmp_path):
 # Foto
 # --------------------------------------------------
 
-def _shots(folder, first, second, shift=0, white=255):
+def _shots(folder, first, second, shift=0, white=255, black=0, glow=False, stage=True, off=0, down=0):
     from PIL import Image, ImageDraw
 
     folder.mkdir(parents=True, exist_ok=True)
-    for shade, at, move in ((0, first, 0), (white, second, shift)):
+    for shade, at, move in ((black, first, 0), (white, second, shift)):
         image = Image.new("RGB", (800, 600), (40, 60, 90))                 # das Spiel drumherum
         draw = ImageDraw.Draw(image)
-        draw.rectangle((200, 60, 599, 539), fill=(shade,) * 3)             # die Bühne
+        if not stage:
+            image.save(folder / time.strftime("WoWScrnShot_%m%d%y_%H%M%S.png", time.localtime(at)))
+            continue
+        draw.rectangle((200 + off, 60 + down, 599 + off, 539 + down), fill=(shade,) * 3)  # die Bühne
+        move += off
+        if glow:                                                           # leuchtende Waffe: Licht kommt dazu
+            draw.rectangle((230, 100, 339, 399), fill=tuple(min(255, shade + v) for v in (200, 110, 25)))
         draw.rectangle((340 + move, 120, 459 + move, 519), fill=(180, 90, 30))
         # halb durchsichtig: 50 % Rot über dem Hintergrund
         mixed = (100 + shade // 2, shade // 2, shade // 2)
@@ -269,13 +275,39 @@ def test_an_unusable_photo_keeps_the_old_one(tmp_path):
 
     # keine Dateien zur Zeit
     assert "/wc foto" in portrait.update("A", portrait.parse(dict(PHOTO, first=now + 50, second=now + 52)), tmp_path, tmp_path)
-    # bewegt / kein Weiß
-    _shots(tmp_path / "Screenshots", now + 20, now + 22, shift=60)
-    assert portrait.update("A", portrait.parse(dict(PHOTO, first=now + 20, second=now + 22)), tmp_path, tmp_path)
-    _shots(tmp_path / "Screenshots", now + 30, now + 32, white=90)
-    assert portrait.update("A", portrait.parse(dict(PHOTO, first=now + 30, second=now + 32)), tmp_path, tmp_path)
+    # keine Fläche auf den Bildern: der Grund steht dabei, mit gemessener Helligkeit
+    _shots(tmp_path / "Screenshots", now + 20, now + 22, stage=False)
+    note = portrait.update("A", portrait.parse(dict(PHOTO, first=now + 20, second=now + 22)), tmp_path, tmp_path)
+    assert "keine schwarze Fläche" in note and "63/63" in note and "/wc foto" in note
 
     assert portrait.stored("A", tmp_path).read_bytes() == before
+
+
+@pytest.mark.parametrize("case, how", [
+    ({"glow": True}, "aus beiden Bildern"),                         # galt bis 1.9.0 als Bewegung
+    ({"black": 35, "white": 215}, "aus beiden Bildern"),            # Helligkeit im Spiel verstellt
+    ({"off": 60}, "Fläche im Bild gesucht"),
+    ({"down": 40}, "Fläche im Bild gesucht"),
+    ({"shift": 60}, "nur aus dem Bild vor Schwarz"),
+    ({"white": 90}, "nur aus dem Bild vor Schwarz"),
+])
+def test_a_photo_that_is_not_perfect_still_becomes_a_picture(tmp_path, caplog, case, how):
+
+    from PIL import Image
+
+    now = int(time.time()) - 100
+    _shots(tmp_path / "Screenshots", now, now + 2, **case)
+
+    with caplog.at_level("INFO"):
+        assert portrait.update("A", portrait.parse(dict(PHOTO, first=now, second=now + 2)), tmp_path, tmp_path) == ""
+
+    assert how in caplog.text
+    with Image.open(portrait.stored("A", tmp_path)) as image:
+        left = 110 if case.get("glow") else 0
+        assert abs(image.height - (432 if left else 412)) <= 3
+        r, g, b, a = image.getpixel((left + 60, 220))
+        assert a == 255 and abs(r - 180) <= 45 and abs(g - 90) <= 45, "die Figur ist da und deckt"
+        assert image.getpixel((2, 2))[3] == 0
 
 
 @pytest.mark.parametrize("change", [{"first": None}, {"l": 1.4}, {"r": 0.26}, {"second": 1}, {"t": True}])

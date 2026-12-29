@@ -252,8 +252,13 @@ Companion sucht die beiden in `Screenshots/` nach der Zeit (Änderungszeit,
 notfalls der Zeit im Dateinamen), liest sie nur und legt das freigestellte
 Bild unter `portraits/` in ihrem Datenordner ab. Durchsichtigkeit =
 255 − (Weiß − Schwarz); damit stimmen auch Haare und halbdurchsichtige
-Teile. Passen die Bilder nicht zusammen (bewegt, kein Weiß, zu dunkel) oder
-fehlen sie, bleibt das alte Bild stehen und die Seite nennt den Grund.
+Teile. Seit 1.9.1 werden Schwarz und Weiß am Rand der Fläche gemessen
+(Helligkeit im Spiel), die Fläche notfalls im Bild gesucht, und Leuchten
+zählt nicht als Bewegung. Passen die Bilder trotzdem nicht zusammen (bewegt,
+kein Weiß), genügt das vor Schwarz. Fehlen sie oder gibt es keine schwarze
+Fläche mit Figur, bleibt das alte Bild stehen und die Seite nennt den Grund
+mit der gemessenen Helligkeit. Ein gescheitertes Foto wird bei jedem Einlesen
+neu versucht – eine neuere Companion schafft es also ohne neues Foto.
 Ein 3D-Modell zeigt die Companion nicht: Modelle und Texturen gehören
 Blizzard.
 

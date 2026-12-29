@@ -2,6 +2,17 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.9.1
+
+**Behoben: „Das Foto ließ sich nicht freistellen“.** Die Companion war beim
+Charakterfoto zu streng. Eine leuchtende Waffe oder eine geänderte Helligkeit
+im Spiel reichte, und das Foto wurde verworfen. Beides stört jetzt nicht mehr,
+und auch wenn sich die Figur zwischen den beiden Aufnahmen bewegt hat, gibt es
+ein Bild. Ein Foto, das bisher nicht ging, versucht die Companion von selbst
+noch einmal, solange die Bildschirmfotos noch im Ordner des Spiels liegen.
+
+**Klappt es trotzdem nicht, steht der Grund dabei**, statt nur „mach ein neues“.
+
 ## 1.9.0
 
 **Neu: Eine bebilderte Anleitung zum Sim.** Neun kurze Seiten zeigen den ganzen
