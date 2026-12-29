@@ -42,6 +42,8 @@ a = Analysis(
         ["resources/wowsims", "resources/wowsims"],
         # Bilder der Sim-Anleitung (core/sim_guide.py).
         ["resources/simguide", "resources/simguide"],
+        # Deutsche Rezept- und Materialnamen (core/professions.py).
+        ["resources/professions", "resources/professions"],
         ("CHANGELOG.md", "."),
     ],
     hiddenimports=[

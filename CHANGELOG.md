@@ -2,6 +2,22 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.11.0
+
+**Neu: Berufe als Tabelle speichern.** Auf der Seite *Berufe* gibt es unter
+deinen Charakteren den Knopf „Als Tabelle speichern“. Wähl einen Charakter oder
+alle, und du bekommst eine CSV-Datei, die Excel per Doppelklick öffnet. Darin
+steht jedes gelernte Rezept mit Beruf, Fertigkeit, Lernstufe, den Farbstufen und
+den Materialien. Was die Companion nicht weiß, bleibt leer, und der Grund steht
+daneben.
+
+**Rezepte jetzt auf Deutsch.** Rezepte, deren Namen WeintCodex noch nicht im
+Spiel gelesen hat, standen bisher auf Englisch da. Die englische Suche geht
+weiterhin.
+
+**Behoben: 33 Rezepte fehlten auf der Seite Berufe**, zum Beispiel
+Läuterungstrank und Sylvanweste. Wer sie gelernt hat, sieht sie jetzt.
+
 ## 1.10.0
 
 **Neu: Rezeptbücher der ganzen Gilde – auch ohne Addon.** Auf der Seite

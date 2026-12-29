@@ -32,12 +32,16 @@ was die Gilde und nachgeschlagene Spieler laut Blizzard können.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from pathlib import Path
+
+from PySide6.QtCore import QStandardPaths, Qt
 from PySide6.QtWidgets import (
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QComboBox,
     QPushButton,
     QSizePolicy,
@@ -49,6 +53,7 @@ from PySide6.QtWidgets import (
 )
 
 from core import auction_history as core_auction
+from core import profession_export
 from core import professions as core_professions
 from core.professions import Professions
 from gui.controllers.saved_loader import SavedDataLoader, auction_loader
@@ -67,6 +72,9 @@ def style_tree(tree: QTreeWidget):
     """Wie auf der Bestandsseite: ohne diese Zeilen zeichnet Qt den Kopf schwarz auf schwarz."""
 
     tree.setUniformRowHeights(True)
+
+    # Der freie Platz gehört der ersten Spalte (Namen), nicht der letzten.
+    tree.header().setStretchLastSection(False)
 
     tree.setFrameShape(QTreeWidget.NoFrame)
 
@@ -252,6 +260,40 @@ class ProfessionsPage(Page):
 
         left.addWidget(self.footer)
 
+        #
+        # 1.11.0: als Tabelle für Excel - je Charakter oder alle.
+        #
+
+        export = QHBoxLayout()
+
+        self.export_button = QPushButton("Als Tabelle speichern")
+
+        self.export_button.setObjectName("secondary")
+
+        self.export_button.setCursor(Qt.PointingHandCursor)
+
+        self.export_button.setToolTip(
+            "Speichert Berufe und gelernte Rezepte als CSV-Datei für Excel."
+        )
+
+        self.export_menu = QMenu(self.export_button)
+
+        self.export_menu.aboutToShow.connect(self._fill_export_menu)
+
+        self.export_button.setMenu(self.export_menu)
+
+        export.addWidget(self.export_button)
+
+        export.addStretch(1)
+
+        left.addLayout(export)
+
+        self.export_note = muted_label()
+
+        self.export_note.setVisible(False)
+
+        left.addWidget(self.export_note)
+
         row.addWidget(left, 1)
 
         right = Card()
@@ -318,6 +360,55 @@ class ProfessionsPage(Page):
         self._show_tab(0)
 
         self._show_empty()
+
+    # --------------------------------------------------
+    # Als Tabelle speichern
+    # --------------------------------------------------
+
+    def _fill_export_menu(self):
+
+        self.export_menu.clear()
+
+        characters = list(self.data.characters)
+
+        for character in characters:
+
+            action = self.export_menu.addAction(character.label)
+
+            action.triggered.connect(lambda _=False, c=character: self._export([c]))
+
+        if len(characters) > 1:
+
+            self.export_menu.addSeparator()
+
+            self.export_menu.addAction("Alle Charaktere").triggered.connect(
+                lambda _=False: self._export(characters)
+            )
+
+    def _export(self, characters: list):
+
+        folder = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or str(Path.home())
+
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Als Tabelle speichern",
+            str(Path(folder) / profession_export.file_name(characters)),
+            "Tabelle für Excel (*.csv)",
+        )
+
+        if not path:
+            return
+
+        if not Path(path).suffix:
+            path += ".csv"
+
+        count, error = profession_export.save(path, self.data, characters)
+
+        self.export_note.setText(
+            error or f"Gespeichert: {path} ({count} {'Zeile' if count == 1 else 'Zeilen'})"
+        )
+
+        self.export_note.setVisible(True)
 
     def _show_tab(self, index: int):
 
@@ -739,8 +830,15 @@ class ProfessionsPage(Page):
 
         self.footer.setText(" ".join(notes))
 
+        #
+        # Ohne Bestand des Addons fehlen die Rezepte ganz - eine Tabelle
+        # mit "keine Rezepte" wäre gelogen.
+        #
+
+        self.export_button.setEnabled(bool(data.catalog))
+
         self.source.setText(
-            "Rezeptnamen aus dem Bestand des installierten Addons (unbestätigt)."
+            "Rezeptnamen vom Spiel, sonst aus dem Bestand des installierten Addons."
             if data.catalog
             else "Addon nicht gefunden – Rezepte erscheinen nur als Nummer."
         )

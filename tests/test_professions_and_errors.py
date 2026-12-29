@@ -49,7 +49,8 @@ def test_unknown_rank_stays_unknown_and_unscanned_is_not_zero():
     cooking = bert.professions[0]
     assert (cooking.rank, cooking.max, cooking.scanned) == (75, 150, False)
 
-    assert data.who_can("rejuv") == [("Minor Rejuvenation Potion", "Alchemie", ["Anna-Realm"])]
+    # Englisch gesucht, deutsch gezeigt (1.11.0, Name aus dem Forever-Client).
+    assert data.who_can("rejuv") == [("Schwacher Verjüngungstrank", "Alchemie", ["Anna-Realm"])]
 
 
 def test_no_professions_table_is_not_known():

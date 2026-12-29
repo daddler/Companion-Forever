@@ -173,7 +173,7 @@ Linux/Windows/AppImage build commands.
 | Qt segfaults, startup ordering, platform paths | `docs/architecture/qt-pitfalls.md` |
 | Raid Center (ruht seit 5.1; Informationsarchitektur, vier Ansichten, RaidContext, Tiefenverweise) | `docs/systems/raid-center.md` |
 | Bestand aller Charaktere, Gold, Lua-Leser für SavedVariables | `docs/systems/inventory.md` |
-| Berufe aller Charaktere (`core/professions.py`, Namen aus `data/professions.lua` des installierten Addons), Addon-Fehler (`core/addon_errors.py`, `SavedData.errors`) | Modulkommentare dort; Lader `gui/controllers/saved_loader.py` |
+| Berufe aller Charaktere (`core/professions.py`, Namen aus `data/professions*.lua` des installierten Addons, deutsche aus `resources/professions/names_de.json` – **erzeugt** von `scripts/import_profession_names.py`; CSV-Export `core/profession_export.py`), Addon-Fehler (`core/addon_errors.py`, `SavedData.errors`) | Modulkommentare dort; Lader `gui/controllers/saved_loader.py` |
 | WeintTV/Academy (live), ratings, lesson catalog, "wer bin ich", Datenquelle/Quellenzeile/Wegweiser | `docs/systems/weinttv-academy.md` |
 | Archiv-Modus, Wiedergabe/Replay | `docs/systems/archive-and-replay.md` |
 | Addon-/Companion-Updates, Storage-Warnung, Changelog-Anzeige | `docs/systems/update-system.md` |

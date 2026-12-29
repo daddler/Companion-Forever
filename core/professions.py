@@ -10,11 +10,13 @@ Charakter - hier stehen alle nebeneinander, für die Frage vor dem
 Einloggen: *wer kann das herstellen*, *wo steht mein Schneider*.
 
 Die Namen der Berufe und Rezepte stehen **nicht** im Spielstand,
-sondern im Bestand des installierten Addons (`data/professions.lua`,
-erzeugt, Herkunft `community`). Diese Datei wird hier nur gelesen, nie
-ausgewertet - zwei feste Formen (`P.PROFS`-Zeilen und die Textblöcke in
-`P.RAW`), sonst nichts. Fehlt sie, bleiben Rezepte Nummern; geraten
-wird kein Name.
+sondern im Bestand des installierten Addons (`data/professions*.lua`,
+erzeugt, Herkunft `community`). Diese Dateien werden hier nur gelesen, nie
+ausgewertet - feste Formen (`P.PROFS`-Zeilen, die Textblöcke in `P.RAW`
+und seinen Ergänzungen, Korrekturen je Rezept), sonst nichts. Fehlen sie,
+bleiben Rezepte Nummern; geraten wird kein Name. Deutsche Namen kommen vom
+Client des Spielers, sonst aus `resources/professions/names_de.json`
+(Datentabellen des Forever-Clients, erzeugt).
 
 `unknown ≠ 0`, wie überall:
 
@@ -30,11 +32,14 @@ die Datei beim Ausloggen.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from core.lua_reader import LuaReadError, read_variable
+from core.resources import Resources
 
 
 VARIABLE = "WeintCodex_SavedData"
@@ -49,6 +54,17 @@ class Recipe:
 
     learn: int | None = None
 
+    yellow: int | None = None
+
+    green: int | None = None
+
+    grey: int | None = None
+
+    item: int | None = None
+
+    # ((Gegenstand, Anzahl, englischer Name oder ""), ...)
+    reagents: tuple = ()
+
 
 @dataclass
 class ProfessionInfo:
@@ -60,6 +76,35 @@ class ProfessionInfo:
     category: int = 0
 
     recipes: dict = field(default_factory=dict)
+
+
+# --------------------------------------------------
+# Deutsche Namen
+# --------------------------------------------------
+
+
+@lru_cache(maxsize=1)
+def _names() -> dict:
+
+    try:
+        with open(Resources.path("resources/professions/names_de.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+
+    except (OSError, ValueError):
+        return {}
+
+    return data if isinstance(data, dict) else {}
+
+
+def german_spell(number) -> str:
+    """"" heißt: der Client nennt keinen deutschen Namen."""
+
+    return (_names().get("spells") or {}).get(str(number), "")
+
+
+def german_item(number) -> str:
+
+    return (_names().get("items") or {}).get(str(number), "")
 
 
 @dataclass
@@ -76,6 +121,10 @@ class CharacterProfession:
     scanned: bool = False
 
     known: list = field(default_factory=list)
+
+    # Wann das Berufsfenster zuletzt ausgelesen wurde (Unixzeit, 0 = nie
+    # oder unbekannt).
+    scanned_at: int = 0
 
 
 @dataclass
@@ -113,18 +162,24 @@ class Professions:
         if local:
             return local
 
-        return self.english_name(spell)
+        return german_spell(spell) or self.english_name(spell)
 
-    def english_name(self, spell: int) -> str:
+    def recipe(self, spell: int) -> Recipe | None:
 
         for info in self.catalog.values():
 
             recipe = info.recipes.get(spell)
 
             if recipe is not None:
-                return recipe.name
+                return recipe
 
-        return ""
+        return None
+
+    def english_name(self, spell: int) -> str:
+
+        recipe = self.recipe(spell)
+
+        return recipe.name if recipe is not None else ""
 
     def who_can(self, query: str, limit: int = 80) -> list[tuple[str, str, list]]:
         """
@@ -183,6 +238,95 @@ _PROF_LINE = re.compile(
 
 _RAW_BLOCK = re.compile(r'\["([^"]+)"\]\s*=\s*\[\[(.*?)\]\]', re.S)
 
+#
+# Was `PRO.Recipes` im Addon nacheinander anwendet - dieselbe Reihenfolge,
+# sonst stünde in der Tabelle eine andere Lernstufe als im Spiel. Die
+# Rezeptblöcke der Ergänzungen (SU_RAW, NF_ADD, OFA_ADD) liest
+# `_RAW_BLOCK` mit; ohne sie fehlten gelernte Rezepte ganz.
+#
+
+DATA_FILES = ("professions.lua", "professions_su.lua", "professions_nf.lua", "professions_ofa.lua")
+
+_LEVELS = re.compile(r'\[(\d+)\] = "(\S+) (\d+) (\d+) (\d+)"')
+
+_NF_LINE = re.compile(r"\[(\d+)\] = \{([^{}]*)\}")
+
+_REAGENT_LINE = re.compile(r'\[(\d+)\] = "((?:\d+:\d+,?)+)"')
+
+
+def _table(text: str, name: str) -> str:
+    """Der Rumpf von `NAME = { … }`, geschlossen am Zeilenanfang."""
+
+    found = re.search(rf"^{re.escape(name)} = \{{\n(.*?)^\}}", text, re.S | re.M)
+
+    return found.group(1) if found else ""
+
+
+def _reagents(text: str, names: dict) -> tuple:
+
+    return tuple((int(i), int(n), names.get(i, "")) for i, n in re.findall(r"(\d+):(\d+)", text))
+
+
+def _item_names(text: str) -> dict:
+    """`P.NAMES`: englische Namen der Gegenstände, Nummer als Text."""
+
+    return {
+        number: name.replace('\\"', '"')
+        for number, name in re.findall(
+            r'^\s*\[(\d+)\] = "((?:[^"\\]|\\.)*)"', _table(text, "P.NAMES"), re.M
+        )
+        # Platzhalter im Bestand sind keine Namen.
+        if not name.startswith(("unnamed", "Item #"))
+    }
+
+
+def _apply_fixes(catalog: dict, text: str, names: dict) -> None:
+
+    recipes = {spell: r for info in catalog.values() for spell, r in info.recipes.items()}
+
+    def levels(name: str, unknown_counts: bool):
+
+        for spell, learn, yellow, green, grey in _LEVELS.findall(_table(text, name)):
+
+            recipe = recipes.get(int(spell))
+
+            if recipe is None:
+                continue
+
+            if learn.isdigit():
+                recipe.learn = int(learn)
+
+            elif unknown_counts:
+                recipe.learn = None
+
+            recipe.yellow, recipe.green, recipe.grey = int(yellow), int(green), int(grey)
+
+    levels("P.SU_THRESH", True)
+
+    for spell, body in _NF_LINE.findall(_table(text, "P.NF_FIX")):
+
+        recipe = recipes.get(int(spell))
+
+        values = dict(re.findall(r"\b(lf|l) = (\d+)", body))
+
+        if recipe is None:
+            continue
+
+        if recipe.learn is None and "l" in values:
+            recipe.learn = int(values["l"])
+
+        if "lf" in values:
+            recipe.learn = int(values["lf"])
+
+    levels("P.OFA_FIX", False)
+
+    for name in ("P.OFA_REAG", "PRO.REAG_FIX"):
+
+        for spell, reagents in _REAGENT_LINE.findall(_table(text, name)):
+
+            if int(spell) in recipes:
+                recipes[int(spell)].reagents = _reagents(reagents, names)
+
 
 def parse_catalog(text: str) -> dict:
     """
@@ -196,6 +340,8 @@ def parse_catalog(text: str) -> dict:
     for key, cat, name in _PROF_LINE.findall(text or ""):
         catalog[key] = ProfessionInfo(key, name, int(cat))
 
+    names = _item_names(text or "")
+
     for key, body in _RAW_BLOCK.findall(text or ""):
 
         info = catalog.get(key)
@@ -207,18 +353,33 @@ def parse_catalog(text: str) -> dict:
 
             head, _, rest = line.partition("|")
 
-            _reagents, _, name = rest.partition("|")
+            reagents, _, name = rest.partition("|")
 
             parts = head.split()
 
             if len(parts) < 3 or not parts[0].isdigit() or not name.strip():
                 continue
 
-            info.recipes[int(parts[0])] = Recipe(
-                int(parts[0]),
+            # Dasselbe Rezept aus zwei Beständen: der erste gilt.
+            if int(parts[0]) in info.recipes:
+                continue
+
+            number = [int(p) if p.isdigit() else None for p in parts[:6]]
+
+            number += [None] * (6 - len(number))
+
+            info.recipes[number[0]] = Recipe(
+                number[0],
                 name.strip(),
-                int(parts[2]) if parts[2].isdigit() else None,
+                learn=number[2],
+                yellow=number[3],
+                green=number[4],
+                grey=number[5],
+                item=number[1],
+                reagents=_reagents(reagents, names),
             )
+
+    _apply_fixes(catalog, text or "", names)
 
     return catalog
 
@@ -228,15 +389,19 @@ def load_catalog(addon_path) -> dict:
     if not addon_path:
         return {}
 
-    try:
-        text = (Path(addon_path) / "data" / "professions.lua").read_text(
-            encoding="utf-8", errors="replace"
-        )
+    texts = []
 
-    except OSError:
-        return {}
+    for name in (*(f"data/{f}" for f in DATA_FILES), "modules/professions.lua"):
 
-    return parse_catalog(text)
+        try:
+            texts.append((Path(addon_path) / name).read_text(encoding="utf-8", errors="replace"))
+
+        except OSError:
+
+            if not texts:
+                return {}
+
+    return parse_catalog("\n".join(texts))
 
 
 # --------------------------------------------------
@@ -314,10 +479,15 @@ def parse_professions(saved: dict, catalog: dict | None = None) -> Professions:
 
                 prof.max = _int(skill.get("max"))
 
-        for key in scanned:
+        for key, when in scanned.items():
 
             if isinstance(key, str):
-                entry(key).scanned = True
+
+                prof = entry(key)
+
+                prof.scanned = True
+
+                prof.scanned_at = _int(when) or 0
 
         for spell, flag in known.items():
 
@@ -372,6 +542,8 @@ def _merge_into(into: CharacterProfessions, other: CharacterProfessions) -> None
             mine.rank, mine.max = prof.rank, prof.max
 
         mine.scanned = mine.scanned or prof.scanned
+
+        mine.scanned_at = max(mine.scanned_at, prof.scanned_at)
 
         mine.known = sorted(set(mine.known) | set(prof.known))
 
