@@ -1281,8 +1281,16 @@ class RaidDataService(QObject):
                 or self._replay.starting
             )
 
+            #
+            # Unter demselben Lock wie die Prüfung: zwischen Prüfen und
+            # Setzen dürfte sonst die Wiedergabe beginnen.
+            #
+
+            if not replaying:
+                self._snapshot = snapshot
+
         if not replaying:
-            self._publish(snapshot, track=False)
+            self.snapshotChanged.emit(snapshot)
 
         with self._lock:
 
@@ -1574,6 +1582,28 @@ class RaidDataService(QObject):
         with self._lock:
 
             if self._replay.loading or self._timeline is not None:
+                return
+
+            #
+            # Der Pull-Abruf davor hat gedauert - inzwischen kann ein
+            # anderer Pull gewählt sein. Dessen Wiedergabe bekäme sonst
+            # die Zeitleiste des alten.
+            #
+
+            if (
+                self._archive.selected_report != report_code
+                or self._archive.selected_fight != fight_id
+            ):
+                return
+
+            #
+            # Und der Nutzer kann schon selbst auf Wiedergabe gedrückt
+            # und einen Fehler gesehen haben. Ein stilles Vorladen
+            # wischte die Meldung wieder weg, bevor sie jemand las (der
+            # Test dazu fiel in einem von zehn Läufen durch).
+            #
+
+            if self._replay.error:
                 return
 
             label = self._archive_report_label(report_code)

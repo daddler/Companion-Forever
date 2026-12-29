@@ -287,6 +287,15 @@ def _wait_until(condition, timeout=WAIT_SECONDS):
 
 _SERVICES = []
 
+#
+# Und jeder beendete bleibt bis zum Prozessende liegen: ein gerade
+# auslaufender Arbeitsthread hielt sonst die letzte Referenz und räumte
+# das QObject in SEINEM Thread ab - ein Absturz in rund einem von
+# fünfzig Läufen dieser Datei.
+#
+
+_FINISHED = []
+
 
 @pytest.fixture(autouse=True)
 def _shutdown_services():
@@ -309,7 +318,11 @@ def _shutdown_services():
 
     while _SERVICES:
 
-        _SERVICES.pop().shutdown()
+        service = _SERVICES.pop()
+
+        service.shutdown()
+
+        _FINISHED.append(service)
 
     #
     # Noch anstehende Cross-Thread-Signale zustellen, solange die
@@ -767,8 +780,14 @@ def _replaying_service():
 
     service.start_replay()
 
+    #
+    # Der Modus wechselt kurz vor dem ersten Bild - erst mit beidem
+    # läuft die Wiedergabe wirklich.
+    #
+
     assert _wait_until(
         lambda: service.archive_state().mode == MODE_REPLAY
+        and service.current().source_label.startswith("Wiedergabe")
     )
 
     return service
@@ -969,6 +988,53 @@ def test_a_failing_timeline_fetch_reports_a_reason_instead_of_raising():
 
     assert service.archive_state().mode == MODE_ARCHIVE
     assert service.replay_state().loading is False
+
+
+def test_a_silent_prefetch_neither_wipes_an_error_nor_loads_the_wrong_pull():
+    """
+    Das Vorladen startet erst nach dem Pull-Abruf. Bis dahin kann der
+    Nutzer schon auf Wiedergabe gedrückt (und einen Fehler gesehen) oder
+    einen anderen Pull gewählt haben.
+    """
+
+    from analyzer.providers.warcraftlogs import FetchResult
+
+    client = _FakeArchiveClient(
+        timeline_result=FetchResult(reason="Bot nicht erreichbar."),
+    )
+
+    service = _make_service(client)
+
+    service.enter_archive_mode()
+
+    assert _wait_until(lambda: service.archive_state().reports)
+
+    service.select_archive_report("aBc")
+
+    assert _wait_until(lambda: service.archive_state().fights)
+
+    service.select_archive_fight("aBc", 12)
+
+    assert _wait_until(
+        lambda: service.archive_state().selected_fight == 12
+        and not service.archive_state().fight_loading
+    )
+
+    service.start_replay()
+
+    assert _wait_until(lambda: service.replay_state().error)
+
+    service.prefetch_timeline("aBc", 12)
+
+    assert service.replay_state().error == "Bot nicht erreichbar."
+    assert service.replay_state().loading is False
+
+    service._discard_replay()
+
+    service.prefetch_timeline("aBc", 99)
+
+    assert service.replay_state().loading is False
+    assert service.replay_state().fight_id != 99
 
 
 def test_an_exploding_timeline_client_does_not_leave_loading_stuck():
