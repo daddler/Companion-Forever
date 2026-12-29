@@ -248,3 +248,10 @@ def test_the_run_title_is_the_key_the_script_looks_for():
     assert 'run-name: "${{ inputs.kennung }}"' in text
     assert f"name: {mac_build.ARTIFACT}\n" in text
     assert "scripts/check_macos_app.sh" in text
+
+
+def test_a_trial_run_publishes_nothing():
+
+    head = _release_job().split("steps:")[0]
+
+    assert "if: ${{ github.event.inputs.probe != 'true' }}" in head

@@ -66,6 +66,8 @@ that ship per architecture, `target_arch="arm64"` in the spec picks the
 arm64 half. `scripts/check_macos_app.sh` checks every binary and library
 reference and the signature; the start test only runs on Apple Silicon.
 `macos.yml` can only be dispatched once it is on `main`.
+Dispatching `build.yml` with `probe=true` builds all three and publishes
+nothing.
 
 The Mac build is **ad-hoc signed, not notarized** (no Apple developer
 account): the first launch needs right-click → *Öffnen* (or *Systemein-

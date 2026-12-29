@@ -18,6 +18,10 @@ on:
         description: "Als Vorabversion veröffentlichen (Nutzer bekommen sie nicht als Update)"
         type: boolean
         default: false
+      probe:
+        description: "Nur Probelauf: alles bauen, nichts veröffentlichen"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -244,6 +248,8 @@ jobs:
       - linux
       - windows
       - macos
+
+    if: ${{ github.event.inputs.probe != 'true' }}
 
     runs-on: ubuntu-latest
 
