@@ -27,13 +27,17 @@ def path_next_to(store_path=None) -> Path:
     return Paths.base() / "sim_enchants.json"
 
 
-def load(path: Path | None = None) -> dict:
+def read(path: Path) -> dict:
     try:
-        data = json.loads(Path(path or path_next_to()).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in data.items() if isinstance(v, dict) and isinstance(v.get("slots"), dict)} \
-        if isinstance(data, dict) else {}
+    return data if isinstance(data, dict) else {}
+
+
+def load(path: Path | None = None) -> dict:
+    return {k: v for k, v in read(path or path_next_to()).items()
+            if isinstance(v, dict) and isinstance(v.get("slots"), dict)}
 
 
 def save(data: dict, path: Path | None = None) -> None:

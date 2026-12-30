@@ -2,6 +2,25 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.12.0
+
+**Neu: Welche Teile aus deinen Taschen sind die besten?** Auf der Seite *Sim*
+gibt es die Ansicht *Taschen*. Dort liegt alles, was dein Charakter aus Taschen
+und Bank anlegen kann, nach Plätzen geordnet. Klick an, was du vergleichen
+willst, und die Companion rechnet jede Kombination mit dem durch, was du trägst.
+Effekte und Setboni zählen mit.
+
+**Du bekommst die beste Zusammenstellung**, die nächstbesten und eine Rangliste
+für jeden Platz. Sind mehrere praktisch gleich gut, steht die mit den wenigsten
+Wechseln oben. Bringt nichts davon messbar mehr, sagt die Companion auch das.
+
+**Sehr viele Teile auf einmal?** Dann rechnet sie zuerst jedes für sich, lässt
+die schwächsten weg und sagt dir, wie viele das waren. Ein großer Vergleich
+dauert etwa ein bis zwei Minuten.
+
+**Das brauchst du dafür:** WeintCodex 1.1.49.0 und Stufe 60. Öffne im Spiel
+einmal deine Bank und klick auf der Seite *Charakter* auf „Sim bereitlegen“.
+
 ## 1.11.0
 
 **Neu: Berufe als Tabelle speichern.** Auf der Seite *Berufe* gibt es unter

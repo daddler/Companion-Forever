@@ -35,6 +35,7 @@ wird beim zweiten Einloggen auf 60 einmal angeboten.
 | – | `photo`: Bild des Charakters samt Transmogrifikation aus zwei Bildschirmfotos | Addon `modules/charphoto.lua` (1.1.33.0), Companion `core/sim/portrait.py` (1.8.0) | umgesetzt – im Spiel nicht gemessen |
 | – | Fähigkeiten im Mittel und ein Beispielkampf als Zeitstrahl | Companion `core/sim/casts.py`, `gui/widgets/cast_timeline.py` (1.8.0) | umgesetzt – nur Companion |
 
+| – | `stock` und `items[…].loc`: anlegbare Teile aus Taschen und Bank; Ansicht „Taschen“ rechnet jede Kombination der angeklickten | Addon `modules/simexport.lua` (1.1.49.0), Companion `core/sim/topgear.py`, `core/sim/topgear_run.py`, `gui/widgets/gear_view.py` (1.12.0) | umgesetzt – nur Companion |
 | – | Bebilderte Sim-Anleitung, einmal von selbst ab Stufe 60, jederzeit wieder | Addon `modules/simguide.lua` (1.1.40.0), Companion `core/sim_guide.py`, `gui/dialogs/sim_guide.py` (1.9.0) | umgesetzt |
 
 Der Bot ist **nicht beteiligt**, und nichts davon verlässt den Rechner.
@@ -94,7 +95,8 @@ WeintCodex_SavedData.sim = {
         HeadSlot = { n = "Löwenherzhelm",   -- Name aus dem Link (Sprache des Clients)
                      q = 4,                  -- Qualität (GetItemInfo / C_Item)
                      l = 63,                 -- Gegenstandsstufe (GetDetailedItemLevelInfo)
-                     e = "+8 Beweglichkeit" },  -- Zeile „Verzaubert: …“ aus den Tooltipdaten
+                     e = "+8 Beweglichkeit",    -- Zeile „Verzaubert: …“ aus den Tooltipdaten
+                     loc = "INVTYPE_HEAD" },    -- Addon ab 1.1.49.0: wohin das Teil gehört
         ...
       },
       talentInfo = {              -- Addon ab 1.1.22.0, nur zum Anzeigen; FEHLT bei älterem Addon
@@ -119,6 +121,17 @@ WeintCodex_SavedData.sim = {
         { item = "item:11815:0:0:0:0:0:0", slot = "Trinket0Slot" },
         { item = "item:19019", slot = "MainHandSlot", clear = "SecondaryHandSlot" },
       },
+    },
+    stock = {                     -- Addon ab 1.1.49.0, neben `request`; FEHLT = älteres Addon oder noch nicht gelesen
+      v = 1, at = 1798660000,
+      dual = true,                -- trägt zwei Waffen (Client); FEHLT = unbekannt
+      bags = { { i = "item:16866:…",         -- voller Itemstring
+                 n = "Helm der Macht", q = 4, l = 66,   -- Name, Qualität, Stufe; fehlen einzeln
+                 loc = "INVTYPE_HEAD",       -- wohin es gehört
+                 c = 2,                      -- mehrere gleiche; FEHLT = 1
+                 no = true }, ... },         -- der Client sagt: kann dieser Charakter nicht benutzen
+      bank = { ... },             -- FEHLT = Bank nie geöffnet (unbekannt, nicht leer)
+      bankAt = 1798650000,        -- wann die Bank zuletzt offen war
     },
   },
 }
@@ -548,6 +561,32 @@ rechnet wowsims sonst minutenlang weiter (gemessen: 100 Kandidaten 30 s
 statt über 2 min, vier Kerne). Unter zwei Standardfehlern steht „kein
 messbarer Unterschied“. Das Ergebnis bleibt in der Companion
 (`sim_enchants.json`), **ins Addon geht nichts**.
+
+### Taschen und Bank vergleichen (Companion 1.12.0)
+
+Ansicht „Taschen“ (`gui/widgets/gear_view.py`): Der Spieler klickt Teile aus
+`stock` an, die Companion rechnet jede Zusammenstellung daraus mit dem
+Angelegten. Der Kern ist `core/sim/topgear.py`, der Ablauf
+`core/sim/topgear_run.py`.
+
+1. **Jede Änderung für sich**, bei Ringen, Schmuck und Waffen jedes Paar.
+   Das ist die Rangliste je Platz.
+2. **Alle Kombinationen.** Mehr als `LIMITS` (2 000, erlittener Schaden 700)
+   sind es nie: Vorher fallen die einzeln schwächsten Möglichkeiten weg,
+   Setteile zuletzt, und die Seite nennt die Zahl. Gemessen mit vier Kernen:
+   1 000 Zusammenstellungen in 40 bis 60 s, erlittener Schaden dreimal so lang.
+
+Regeln:
+
+- „Einzigartig“, Zweihänder (leert die Schildhand), Beidhändigkeit und welche
+  Rüstung die Klasse trägt kommen aus der Datenbank von wowsims und aus
+  `dual`. Was wowsims nicht kennt, wird genannt und nicht gerechnet.
+- Ein Teil ohne Verzauberung bekommt auf Wunsch die des Angelegten, wenn sie
+  darauf passt (`carried`). Eigene Verzauberungen bleiben.
+- Unter zwei Standardfehlern gibt es keinen Sieger. Bei gleichem Ergebnis
+  steht die Zusammenstellung mit weniger Wechseln vorn.
+- Das Ergebnis bleibt in der Companion (`sim_topgear.json`, je Charakter das
+  letzte), **ins Addon geht nichts**. `stock` steht nicht im `fingerprint`.
 
 ### Wie die Companion rechnet (Phase 2)
 

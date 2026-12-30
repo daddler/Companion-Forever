@@ -246,8 +246,8 @@ def metric_of(template) -> str:
     return "hps" if template.healer else "tps" if template.tank or template.variant == "tank" else "dps"
 
 
-_METRICS = {"dps": "PrecisionMetricDps", "hps": "PrecisionMetricHps", "tps": "PrecisionMetricTps",
-            "dtps": "PrecisionMetricDtps"}
+METRICS = {"dps": "PrecisionMetricDps", "hps": "PrecisionMetricHps", "tps": "PrecisionMetricTps",
+           "dtps": "PrecisionMetricDtps"}
 
 
 def plan(built, req, db, metric: str = "") -> Plan:
@@ -287,7 +287,7 @@ def plan(built, req, db, metric: str = "") -> Plan:
             cand.gear.items[place].enchant = effect
             out.keys[index] = (slot, effect)
     bulk.rank_to_baseline = True
-    bulk.ranking_metric = api_pb2.PrecisionMetric.Value(_METRICS[out.metric])
+    bulk.ranking_metric = api_pb2.PrecisionMetric.Value(METRICS[out.metric])
     how.precision.metric = bulk.ranking_metric
     out.request = bulk
     return out

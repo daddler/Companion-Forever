@@ -101,6 +101,12 @@ class SimRequest:
     # fällig oder älteres Addon (core/sim/change.py).
     due: dict | None = None
 
+    # 1.12.0 (Addon ab 1.1.49.0): anlegbare Teile aus Taschen und Bank -
+    # {"at", "dual": True/False/None, "bags": [...], "bank": [...] oder None
+    # (nie geöffnet), "bankAt"}; je Teil {"item", "name", "quality", "ilvl",
+    # "loc", "count", "unusable"}. None: älteres Addon oder noch nicht gelesen.
+    stock: dict | None = None
+
     @property
     def name(self) -> str:
         return self.key.split("-", 1)[0]
@@ -202,6 +208,31 @@ def _due(raw) -> dict | None:
     return {"at": at, "why": why, "slots": [s for s in _list(raw.get("slots")) if isinstance(s, str) and s]}
 
 
+def _stock(raw) -> dict | None:
+    if not isinstance(raw, dict) or raw.get("v") != 1:
+        return None
+
+    def pieces(given) -> list:
+        out = []
+        for p in _list(given):
+            if not isinstance(p, dict) or not isinstance(p.get("i"), str) or not isinstance(p.get("loc"), str):
+                continue
+            piece = {"item": p["i"], "loc": p["loc"], "count": max(1, _int(p.get("c")) or 1),
+                     "unusable": p.get("no") is True}
+            if isinstance(p.get("n"), str) and p["n"]:
+                piece["name"] = p["n"]
+            for key, name in (("q", "quality"), ("l", "ilvl")):
+                if _int(p.get(key)) is not None:
+                    piece[name] = _int(p.get(key))
+            out.append(piece)
+        return out
+
+    bank = raw.get("bank")
+    return {"at": _int(raw.get("at")) or 0, "dual": raw["dual"] if isinstance(raw.get("dual"), bool) else None,
+            "bags": pieces(raw.get("bags")), "bank": pieces(bank) if isinstance(bank, (dict, list)) else None,
+            "bankAt": _int(raw.get("bankAt")) or 0}
+
+
 def parse_requests(saved) -> SimRequests:
     out = SimRequests()
     sim = saved.get("sim") if isinstance(saved, dict) else None
@@ -218,6 +249,7 @@ def parse_requests(saved) -> SimRequests:
         req.level = _int(entry.get("level"))
         req.photo = portrait.parse(entry.get("photo"))
         req.due = _due(entry.get("due"))
+        req.stock = _stock(entry.get("stock"))
         raw = entry.get("request")
         if isinstance(raw, dict):
             req.version = _int(raw.get("v")) or 0
@@ -260,6 +292,8 @@ def parse_requests(saved) -> SimRequests:
                         entry["ilvl"] = _int(info.get("l"))
                     if isinstance(info.get("e"), str) and info["e"]:
                         entry["enchant"] = info["e"]
+                    if isinstance(info.get("loc"), str) and info["loc"]:
+                        entry["loc"] = info["loc"]
                     if entry:
                         req.items[slot] = entry
             tinfo = raw.get("talentInfo")

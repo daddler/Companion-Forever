@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.sim import catalog, enchant_run, history, service, wowsims
+from core.sim import catalog, enchant_run, history, service, topgear_run, wowsims
 from core.sim import fight as sim_fight
 from core.sim import fights as sim_fights
 from core.sim import hunter as sim_hunter
@@ -65,6 +65,7 @@ from gui.widgets.ability_table import AbilityTable
 from gui.widgets.bar_delegate import BAR_ROLE, BarDelegate, fit_tree
 from gui.widgets.cast_timeline import CastTimeline
 from gui.widgets.enchant_view import EnchantView
+from gui.widgets.gear_view import GearView
 from gui.widgets.fight_editor import FightEditor
 from gui.widgets.fitted_stack import FittedStack, SideBySide
 from gui.widgets.icon_store import icon_store
@@ -168,7 +169,7 @@ POOL_LABELS = {"mana": "Mana", "energy": "Energie", "rage": "Wut", "focus": "Fok
 
 
 # Ansichten im Stapel - in dieser Reihenfolge angelegt.
-WEIGHTS, ABILITIES, TALENTS, DETAILS, DOLL, TIMELINE, HISTORY, ENCHANTS = range(8)
+WEIGHTS, ABILITIES, TALENTS, DETAILS, DOLL, TIMELINE, HISTORY, ENCHANTS, GEAR = range(9)
 
 
 def stat_label(name: str) -> str:
@@ -416,8 +417,8 @@ class SimPage(Page):
 
         self.view_switch = SegmentedControl([
             ("Charakter", DOLL), ("Fähigkeiten", ABILITIES), ("Ablauf", TIMELINE), ("Gewichte", WEIGHTS),
-            ("Verzauberungen", ENCHANTS), ("Talente", TALENTS), ("Verlauf", HISTORY), ("Details", DETAILS),
-        ], padding=8)
+            ("Taschen", GEAR), ("Verzauberungen", ENCHANTS), ("Talente", TALENTS), ("Verlauf", HISTORY), ("Details", DETAILS),
+        ], padding=6)
 
         self.view_switch.valueChanged.connect(self._on_view)
 
@@ -432,7 +433,8 @@ class SimPage(Page):
         self.doll = PaperDoll()
 
         for build in (self._build_weights, self._build_abilities, self._build_talents, self._build_details,
-                      lambda: self.doll, self._build_timeline, self._build_history, self._build_enchants):
+                      lambda: self.doll, self._build_timeline, self._build_history, self._build_enchants,
+                      self._build_gear):
             self.views.addWidget(build())
 
         self.views.setCurrentIndex(DOLL)
@@ -471,7 +473,7 @@ class SimPage(Page):
 
         self._suggested = None
 
-        self._enchanting = False
+        self._comparing = ""
 
         self._show_empty()
 
@@ -812,6 +814,14 @@ class SimPage(Page):
         self.enchant_view.measureRequested.connect(self._measure_enchants)
 
         return self.enchant_view
+
+    def _build_gear(self) -> QWidget:
+
+        self.gear_view = GearView()
+
+        self.gear_view.measureRequested.connect(self._measure_gear)
+
+        return self.gear_view
 
     def _build_weights(self) -> QWidget:
 
@@ -1650,6 +1660,8 @@ class SimPage(Page):
         self._show_result()
 
         self._show_enchants()
+
+        self._show_gear()
 
         self._update_buttons()
 
@@ -2881,8 +2893,8 @@ class SimPage(Page):
 
         t = self._current_template()
 
-        self.enchant_view.set_state(not running and self.start_button.isEnabled(),
-                                    bool(t and (t.tank or t.variant == "tank")))
+        for view in (self.enchant_view, self.gear_view):
+            view.set_state(not running and self.start_button.isEnabled(), bool(t and (t.tank or t.variant == "tank")))
 
         note = self.change_text(req) if not running else ""
 
@@ -3239,7 +3251,17 @@ class SimPage(Page):
         self._launch(req)
 
     def _measure_enchants(self, metric: str = ""):
-        """Alle Verzauberungen für die angelegte Ausrüstung messen - mit Vorlage und Kampf von oben."""
+        """Alle Verzauberungen für die angelegte Ausrüstung messen."""
+
+        self._compare("enchants", enchant_run.EnchantRun, metric=metric)
+
+    def _measure_gear(self, chosen, carry: bool = True, metric: str = ""):
+        """Die angeklickten Teile aus Taschen und Bank in jeder Kombination rechnen (1.12.0)."""
+
+        self._compare("topgear", topgear_run.TopGearRun, chosen=chosen, carry=carry, metric=metric)
+
+    def _compare(self, kind: str, run_class, **extra):
+        """Ein Vergleich mit Vorlage und Kampf von oben; das Ergebnis bleibt in der Companion."""
 
         req = self._selected()
 
@@ -3252,9 +3274,9 @@ class SimPage(Page):
 
         self._run_key = req.key
 
-        self._replaying, self._enchanting = False, True
+        self._replaying, self._comparing = False, kind
 
-        self.run = enchant_run.EnchantRun(
+        self.run = run_class(
             req,
             self.template_box.currentData(),
             self._kind() == "solo",
@@ -3262,7 +3284,7 @@ class SimPage(Page):
             None,
             fight=self.custom_fight(),
             pet=self._pet_choice() if req.class_token.upper() == "HUNTER" else sim_hunter.GAME,
-            metric=metric,
+            **extra,
             status=self.simStatus.emit,
             progress=self.simProgress.emit,
             finished=self.simFinished.emit,
@@ -3277,6 +3299,12 @@ class SimPage(Page):
         req = self._selected()
 
         self.enchant_view.show_record(getattr(self.data, "enchants", {}).get(req.key) if req else None, req)
+
+    def _show_gear(self):
+
+        req = self._selected()
+
+        self.gear_view.show_request(req, getattr(self.data, "topgear", {}).get(req.key) if req else None)
 
     def _launch(self, req, replay_of: str = "", label: str = ""):
         """`replay_of`: Wiederholung eines Laufs aus dem Verlauf - geht nicht ans Addon."""
@@ -3341,14 +3369,16 @@ class SimPage(Page):
 
             self.status.setText(error)
 
-        elif self._enchanting:
-            self.data.enchants[self._run_key] = record
+        elif self._comparing:
+            view, name = (GEAR, "Taschen") if self._comparing == "topgear" else (ENCHANTS, "Verzauberungen")
 
-            self.status.setText("Fertig. Die Messung steht unter „Verzauberungen“.")
+            getattr(self.data, self._comparing)[self._run_key] = record
 
-            self.view_switch.setValue(ENCHANTS)
+            self.status.setText(f"Fertig. Das Ergebnis steht unter „{name}“.")
 
-            self.views.setCurrentIndex(ENCHANTS)
+            self.view_switch.setValue(view)
+
+            self.views.setCurrentIndex(view)
 
         elif getattr(self, "_replaying", False):
 
@@ -3378,7 +3408,7 @@ class SimPage(Page):
                 self.status.setText(self.status.text() + f" Dort gilt jetzt „{sim_profiles.name_of(record)}“ – "
                                     "umstellen kannst du das unter „Verlauf“ mit „Als Standard“.")
 
-        self._replaying = self._enchanting = False
+        self._replaying, self._comparing = False, ""
 
         self._update_buttons()
 

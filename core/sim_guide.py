@@ -110,7 +110,8 @@ STEPS: tuple[GuideStep, ...] = (
         (
             R("Klick auf **Bereitlegen & neu laden**. Das Fenster kommt im Spiel von selbst, "
               "sobald sich ein neuer Sim lohnt.", 1),
-            R("Oder öffne es jederzeit selbst mit **/wc sim bereit**.", 2),
+            R("Oder öffne es jederzeit selbst: auf der Seite *Charakter* mit **Sim bereitlegen** oder mit "
+              "**/wc sim bereit**.", 2),
             R("Beim allerersten Mal schaltest du die Sim-Anfrage für den Charakter ein: Mit "
               "**/wc sim hilfe** öffnet sich im Spiel dieselbe Anleitung mit einem Knopf dafür."),
             R("Das Neuladen muss sein: Erst dabei schreibt das Spiel deine Daten in die Datei, die "
@@ -140,6 +141,7 @@ STEPS: tuple[GuideStep, ...] = (
               "Dieses Ergebnis bekommt WeintCodex.", 1),
             R("Die Ansichten: *Fähigkeiten* zeigt, woher dein Schaden kommt, *Ablauf* einen "
               "Beispielkampf, *Verlauf* deine früheren Läufe.", 2),
+            R("Unter *Taschen* klickst du Teile aus Taschen und Bank an und siehst, welche Kombination die beste ist."),
             R("Die Zahl an jedem Platz sagt, wie viel dir dieses Teil bringt. Ein kurzer Balken ist "
               "ein guter Ort für das nächste Upgrade.", 3),
             R("Ein Bild deines Charakters in der Mitte? Im Spiel **/wc foto** eingeben."),

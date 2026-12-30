@@ -285,7 +285,7 @@ class SimOverview:
     """Was die Seite zeigt; gelesen im Thread des Laders."""
 
     def __init__(self, characters=None, store=None, error: str = "", runs=None, names=None, items=None,
-                 profiles=None, photos=None, enchants=None):
+                 profiles=None, photos=None, enchants=None, topgear=None):
         self.characters = list(characters or [])
         self.store = dict(store or {})
         # 1.6.0: alle Profile je Charakter (core/sim/profiles.py).
@@ -301,6 +301,8 @@ class SimOverview:
         self.photos = dict(photos or {})
         # 1.9.0: letzte Messung der Verzauberungen (core/sim/enchant_run.py).
         self.enchants = dict(enchants or {})
+        # 1.12.0: letzter Vergleich aus Taschen und Bank (core/sim/topgear_run.py).
+        self.topgear = dict(topgear or {})
 
     def get(self, key: str):
         for c in self.characters:
@@ -322,7 +324,7 @@ def overview(wow_path, addon_path=None) -> SimOverview:
             names = inventory.load(wow_path).names
         except Exception:  # der Bestand ist eine Zugabe - ohne ihn englische Namen
             log.exception("Bestand für Gegenstandsnamen nicht lesbar")
-    from core.sim import enchant_run, portrait
+    from core.sim import enchant_run, portrait, topgear_run
     from core.sim import profiles as sim_profiles
 
     photos = {}
@@ -336,7 +338,7 @@ def overview(wow_path, addon_path=None) -> SimOverview:
 
     return SimOverview(reqs.characters, store, reqs.error, runs=history.load(store), names=names,
                        items=sim_items.load(), profiles=sim_profiles.load(), photos=photos,
-                       enchants=enchant_run.load())
+                       enchants=enchant_run.load(), topgear=topgear_run.load())
 
 
 def default_profile_name(request, template=None) -> str:

@@ -1,4 +1,4 @@
-VERSION = "1.11.0"
+VERSION = "1.12.0"
 
 
 def parse_version(value):
