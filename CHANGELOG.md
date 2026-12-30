@@ -21,6 +21,9 @@ dauert etwa ein bis zwei Minuten.
 **Das brauchst du dafür:** WeintCodex 1.1.49.0 und Stufe 60. Öffne im Spiel
 einmal deine Bank und klick auf der Seite *Charakter* auf „Sim bereitlegen“.
 
+**Kleines Fenster:** Die Reiter der Seite *Sim* rücken zusammen, statt über den
+Rand zu laufen.
+
 ## 1.11.0
 
 **Neu: Berufe als Tabelle speichern.** Auf der Seite *Berufe* gibt es unter

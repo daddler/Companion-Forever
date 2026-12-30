@@ -25,7 +25,7 @@ einem Qt-Slot ist schlimmer), ist aber hier ausdrücklich vermerkt.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
@@ -52,9 +52,14 @@ class SegmentedControl(QWidget):
 
     valueChanged = Signal(object)
 
-    def __init__(self, options: list[tuple[str, object]], parent=None, padding: int = 14):
+    def __init__(self, options: list[tuple[str, object]], parent=None, padding: int = 14,
+                 min_padding: int | None = None):
         """
         options: Liste aus (Label, Wert)-Paaren.
+
+        min_padding: Reicht der Platz nicht, rücken die Segmente bis auf
+        diesen Innenabstand zusammen (Seite „Sim“ mit neun Ansichten).
+        Ohne Angabe bleibt der Abstand immer gleich.
         """
 
         super().__init__(parent)
@@ -63,8 +68,12 @@ class SegmentedControl(QWidget):
 
         self.setAttribute(Qt.WA_StyledBackground, True)
 
-        # Innenabstand je Segment; viele Segmente (Seite „Sim“) brauchen weniger.
-        self._padding = int(padding)
+        self._padding = self._wide = int(padding)
+
+        self._narrow = min(self._wide, int(min_padding)) if min_padding is not None else self._wide
+
+        # Breite der Leiste ohne die Innenabstände; None = neu messen.
+        self._bare = None
 
         self._values = []
 
@@ -143,6 +152,54 @@ class SegmentedControl(QWidget):
         #
 
         theme().accent_changed.connect(self._on_accent)
+
+    # --------------------------------------------------
+    # Breite: so weit wie möglich, so eng wie nötig
+    # --------------------------------------------------
+
+    def _width_at(self, padding: int) -> int:
+
+        if self._bare is None:
+            self._bare = super().sizeHint().width() - 2 * self._padding * len(self._buttons)
+
+        return self._bare + 2 * padding * len(self._buttons)
+
+    def sizeHint(self):
+
+        if self._narrow == self._wide:
+            return super().sizeHint()
+
+        return QSize(self._width_at(self._wide), self.height())
+
+    def minimumSizeHint(self):
+
+        if self._narrow == self._wide:
+            return super().minimumSizeHint()
+
+        return QSize(self._width_at(self._narrow), self.height())
+
+    def resizeEvent(self, event):
+
+        super().resizeEvent(event)
+
+        self._fit()
+
+    def _fit(self):
+
+        if self._narrow == self._wide:
+            return
+
+        spare = self.width() - self._width_at(0)
+
+        padding = max(self._narrow, min(self._wide, spare // (2 * len(self._buttons))))
+
+        if padding == self._padding:
+            return
+
+        self._padding = padding
+
+        for button in self._buttons:
+            self._apply_segment(button, button.isChecked())
 
     # --------------------------------------------------
 

@@ -418,7 +418,7 @@ class SimPage(Page):
         self.view_switch = SegmentedControl([
             ("Charakter", DOLL), ("Fähigkeiten", ABILITIES), ("Ablauf", TIMELINE), ("Gewichte", WEIGHTS),
             ("Taschen", GEAR), ("Verzauberungen", ENCHANTS), ("Talente", TALENTS), ("Verlauf", HISTORY), ("Details", DETAILS),
-        ], padding=6)
+        ], min_padding=1)
 
         self.view_switch.valueChanged.connect(self._on_view)
 

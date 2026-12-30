@@ -341,6 +341,12 @@ def page(monkeypatch):
 
     app = QApplication.instance() or QApplication([])
 
+    # Mit den Schriften der App messen: die Ersatzschrift des Rechners kann
+    # schmaler sein (1.12.0: lokal passte die Seite, in der App nicht).
+    from gui.theme.fonts import install_fonts
+
+    install_fonts()
+
     from gui.theme.theme_manager import init_theme
 
     try:
@@ -436,7 +442,7 @@ def test_page_fits_the_smallest_window(page):
 
     result = _result()
     _show(page, [_run(2000, 150.0, abilities=casts.summary_of(result), casts=casts.timeline_of(result))])
-    room = tokens.WINDOW_MIN[0] - tokens.NAV_WIDTH_EXPANDED - 2 * 32
+    room = tokens.WINDOW_MIN[0] - tokens.NAV_WIDTH_EXPANDED - 2 * 32 - 10      # 10: der senkrechte Rollbalken der App
     page.resize(tokens.WINDOW_MIN[0] - tokens.NAV_WIDTH_EXPANDED, 640)
     page.show()
     for view in (0, 1, 3, 4, 5, 6, 7, 8):          # Talente (2) brauchen mehr und rollen waagerecht
@@ -445,6 +451,13 @@ def test_page_fits_the_smallest_window(page):
             page._app.processEvents()
         content = page.views.parentWidget()
         assert content.minimumSizeHint().width() <= room, view
+    tight = page.view_switch
+    assert tight.width() <= room and all(b.width() >= b.fontMetrics().horizontalAdvance(b.text()) for b in tight._buttons), "Reiter abgeschnitten"
+    narrow = tight._padding
+    page.resize(1400, 640)
+    for _ in range(4):
+        page._app.processEvents()
+    assert tight._padding > narrow, "bei viel Platz bleiben die Reiter eng"
     page.hide()
 
 
