@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an WeintCompanion.
 
+## 1.12.1
+
+**Die Sim-Anleitung erklärt jetzt auch den Vergleich deiner Taschen**: ein
+eigener Schritt mit Bild, vom Öffnen der Bank bis zur besten Ausrüstung. Du
+findest sie auf der Seite *Sim* oben rechts.
+
 ## 1.12.0
 
 **Neu: Welche Teile aus deinen Taschen sind die besten?** Auf der Seite *Sim*

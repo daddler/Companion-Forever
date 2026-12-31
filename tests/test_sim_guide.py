@@ -71,6 +71,21 @@ def test_marks_count_up_and_only_beside_a_picture():
         assert not marks or step.image, step.key
 
 
+def test_bags_have_their_own_step_and_start_at_the_bank():
+
+    from gui.widgets import gear_view
+
+    step = next(step for step in sim_guide.STEPS if step.key == "taschen")
+
+    assert step.image and "Bank" in step.rows[0].text
+
+    # Knopf und Anleitung nennen dasselbe; wer sie kennt, bekommt sie nicht noch einmal.
+    assert "Auswahl simmen" in step.rows[2].text
+    assert "Auswahl simmen" in Path(gear_view.__file__).read_text(encoding="utf-8")
+
+    assert sim_guide.EDITION == 1
+
+
 def test_pending_needs_a_certain_level_60():
 
     config = types.SimpleNamespace(data={})

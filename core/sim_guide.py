@@ -141,7 +141,6 @@ STEPS: tuple[GuideStep, ...] = (
               "Dieses Ergebnis bekommt WeintCodex.", 1),
             R("Die Ansichten: *Fähigkeiten* zeigt, woher dein Schaden kommt, *Ablauf* einen "
               "Beispielkampf, *Verlauf* deine früheren Läufe.", 2),
-            R("Unter *Taschen* klickst du Teile aus Taschen und Bank an und siehst, welche Kombination die beste ist."),
             R("Die Zahl an jedem Platz sagt, wie viel dir dieses Teil bringt. Ein kurzer Balken ist "
               "ein guter Ort für das nächste Upgrade.", 3),
             R("Ein Bild deines Charakters in der Mitte? Im Spiel **/wc foto** eingeben."),
@@ -175,6 +174,19 @@ STEPS: tuple[GuideStep, ...] = (
               "durchgerechnet. Das gibt es für Schaden, nicht für Tanks und Heiler.", 3),
         ),
         "tooltip",
+    ),
+
+    GuideStep(
+        "taschen", "Taschen vergleichen", "Welche Teile aus deinen Taschen sind die besten?",
+        (
+            R("Öffne im Spiel einmal deine Bank und klick danach auf **Sim bereitlegen**. Sonst fehlen die "
+              "Teile von dort.", 1),
+            R("Hier auf der Seite *Sim* den Reiter **Taschen** wählen und anklicken, was du vergleichen willst.", 2),
+            R("**Auswahl simmen** rechnet jede Kombination mit dem, was du trägst, samt Effekten und Setboni. "
+              "Viele Teile auf einmal dauern länger.", 3),
+            R("Oben steht deine beste Ausrüstung, darunter das beste Teil für jeden Platz.", 4),
+        ),
+        "taschen",
     ),
 
     GuideStep(
@@ -214,6 +226,8 @@ STEPS: tuple[GuideStep, ...] = (
             _q("Mein neues Teil fehlt.",
                "Das Spiel speichert nur beim Neuladen und Ausloggen. Also /reload und etwa zehn "
                "Sekunden warten."),
+            _q("Unter „Taschen“ fehlen Teile aus meiner Bank.",
+               "Öffne die Bank im Spiel einmal mit diesem Charakter und leg den Sim neu bereit."),
             _q("Der Sim startet nicht oder bricht ab.",
                "Die Zeile unter den Knöpfen nennt den Grund. Beim ersten Mal braucht die Companion "
                "Internet, um wowsims zu laden. Manche Virenscanner halten das auf."),
